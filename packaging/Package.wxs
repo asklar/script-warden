@@ -24,7 +24,7 @@
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
-      <Directory Id="StartMenuFolder" Name="script-warden">
+      <Directory Id="ScriptWardenProgramsFolder" Name="script-warden">
         <Component Id="ViewerShortcut" Guid="*">
           <Shortcut Id="Viewer" Name="script-warden" Target="[INSTALLFOLDER]script-warden.exe"
                     Arguments="serve" WorkingDirectory="INSTALLFOLDER"

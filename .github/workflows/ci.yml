@@ -104,6 +104,12 @@ jobs:
             -UpgradeInstallerPath "$pwd/artifacts/script-warden-0.1.1-x64.msi" -UpgradeVersion 0.1.1
       - name: Generate WinGet manifests
         run: ./packaging/New-WinGetManifest.ps1 -Version 0.1.1 -InstallerPath artifacts/script-warden-0.1.1-x64.msi
+      - name: Upload installer failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-failure-logs
+          path: ${{ runner.temp }}/msi-*.log
       - uses: actions/upload-artifact@v4
         with:
           name: unsigned-installer-preview

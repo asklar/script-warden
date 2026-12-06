@@ -43,6 +43,8 @@ try {
     }
     Assert-PathEntry $true
     if (-not (Test-Path "$env:ProgramData/Microsoft/Windows/Start Menu/Programs/script-warden/script-warden.lnk")) {
+        Get-ChildItem "$env:ProgramData/Microsoft/Windows/Start Menu", "$env:APPDATA/Microsoft/Windows/Start Menu" `
+            -Recurse -Filter '*warden*' | Select-Object FullName | Write-Output
         throw 'Viewer shortcut is missing.'
     }
     foreach ($image in @('powershell.exe', 'cmd.exe', 'pwsh.exe', 'cscript.exe', 'wscript.exe')) {
