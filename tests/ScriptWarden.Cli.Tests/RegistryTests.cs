@@ -31,4 +31,16 @@ public class RegistryTests
     {
         Assert.Equal(expected, IfeoRegistry.IsOurs(debuggerValue));
     }
+
+    [Theory]
+    [InlineData("\"C:\\Program Files\\script-warden\\script-warden.exe\" shim", true)]
+    [InlineData("\"c:\\PROGRAM FILES\\SCRIPT-WARDEN\\script-warden.exe\" shim", true)]
+    [InlineData("\"C:\\tools\\script-warden.exe\" shim", false)]
+    [InlineData("\"C:\\Program Files\\script-warden\\script-warden.exe\" shim --other", false)]
+    [InlineData("\"C:\\Debuggers\\windbg.exe\" -p %ld", false)]
+    public void IsOurs_ScopedRemoval_MatchesOnlyInstalledExecutable(string debuggerValue, bool expected)
+    {
+        Assert.Equal(expected, IfeoRegistry.IsOurs(
+            debuggerValue, @"C:\Program Files\script-warden\script-warden.exe"));
+    }
 }

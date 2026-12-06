@@ -87,7 +87,9 @@ gesture: run `script-warden analyze`, or hit **Refresh analysis** in the viewer.
 
 ## Quick start
 
-Grab `script-warden.exe` (a single self-contained file, no runtime to install), then:
+Install the x64 MSI from [Releases](https://github.com/asklar/script-warden/releases),
+then open a **new terminal** so the updated PATH is available. No .NET runtime is needed.
+Installing the package does **not** start recording; enable monitoring explicitly:
 
 ```powershell
 script-warden install      # start monitoring (prompts for admin; machine-wide)
@@ -96,11 +98,24 @@ script-warden status       # see what's being monitored
 script-warden uninstall    # stop monitoring
 ```
 
+The Start menu's **script-warden** shortcut opens the viewer. Remove the application through
+Windows **Installed apps** to delete its binaries and stop monitoring registered to that
+installation; captured data is retained. `script-warden uninstall` only stops monitoring.
+
+Once the first WinGet submission is accepted, installation will also be available as
+`winget install --exact --id asklar.script-warden`. Microsoft Store publication is a separate
+publisher submission; neither channel is live merely because packaging support exists.
+See [Distribution](docs/distribution.md) for builds, signing, and submission instructions.
+
+For a portable install, extract the release ZIP (including `e_sqlite3.dll`) to a permanent,
+machine-readable directory, then run `.\script-warden.exe install --no-copy` from there.
+Stop monitoring before moving or deleting that directory.
+
 ## Commands
 
 ```
 script-warden install [--images a,b] [--exe-path DIR] [--no-copy]
-script-warden uninstall [--images a,b]
+script-warden uninstall [--images a,b] [--exe-path DIR]
 script-warden status
 script-warden serve [--port N] [--no-open] [--verbose]
 script-warden list [--json] [--image NAME] [--since DATE] [--limit N]
@@ -112,7 +127,7 @@ script-warden diagnose
   which interpreters; `--no-copy` runs from the current exe location instead of copying to Program
   Files.
 - **uninstall** : stops monitoring (removes only what script-warden added; never touches another
-  tool's settings).
+  tool's settings). `--exe-path DIR` limits removal to hooks pointing to that installation.
 - **status** : shows which interpreters are currently monitored.
 - **serve** : starts the localhost viewer and opens a browser. `--verbose` traces connection,
   request, and shutdown activity to stderr.
@@ -144,8 +159,8 @@ and flags it in the UI when it can't.
 
 ## Under the hood
 
-script-warden is a single **.NET 10 Native AOT** (ahead-of-time compiled) executable. Fast to start (it runs on *every*
-interpreter launch), no runtime dependency.
+script-warden is a **.NET 10 Native AOT** (ahead-of-time compiled) executable, with a native SQLite
+library for analysis. Fast to start (it runs on *every* interpreter launch), no .NET runtime dependency.
 
 It works by registering itself as the **[Image File Execution Options][ifeo] `Debugger`** for each
 monitored interpreter. When an IFEO `Debugger` value is set for `image.exe`, Windows launches
@@ -174,7 +189,7 @@ Requires the .NET 10 SDK, Node 20+, and the MSVC C++ toolchain (for Native AOT l
 # Web UI (produces web/dist/index.html, embedded into the exe)
 cd web; npm ci; npm run build; cd ..
 
-# Native AOT single-file exe -> src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/
+# Native AOT exe + native SQLite library -> src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/
 dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-x64
 ```
 

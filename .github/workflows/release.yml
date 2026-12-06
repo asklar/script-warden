@@ -1,0 +1,86 @@
+name: Distribution release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Three-part version, without v (for example 0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: distribution
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check release version
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:VERSION -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw 'Invalid version.' }
+          $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/v$env:VERSION" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check existing tags.' }
+          if ($tags | Where-Object ref -EQ "refs/tags/v$env:VERSION") { throw 'Version tag already exists; never replace release binaries.' }
+      - name: Build embedded viewer
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Test
+        run: dotnet test ScriptWarden.slnx -c Release
+      - name: Publish native application
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-x64 -p:Version=$env:VERSION -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
+          dotnet tool restore
+      - name: Sign application and build signed offline installer
+        env:
+          VERSION: ${{ inputs.version }}
+          CODE_SIGNING_PFX: ${{ secrets.CODE_SIGNING_PFX }}
+          CODE_SIGNING_PASSWORD: ${{ secrets.CODE_SIGNING_PASSWORD }}
+        run: ./packaging/Build-Package.ps1 -Version $env:VERSION -Sign
+      - name: Generate WinGet manifests from signed MSI
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./packaging/New-WinGetManifest.ps1 -Version $env:VERSION -InstallerPath "artifacts/script-warden-$env:VERSION-x64.msi"
+      - name: Create release assets
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $files = Get-ChildItem artifacts/publish -File | Where-Object Extension -NE '.pdb'
+          Compress-Archive -Path $files.FullName -DestinationPath "artifacts/script-warden-$env:VERSION-win-x64.zip"
+          Compress-Archive -Path artifacts/winget/manifests -DestinationPath "artifacts/script-warden-$env:VERSION-winget.zip"
+          Get-ChildItem artifacts -File | Where-Object Extension -In '.msi', '.zip' |
+            ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)" } |
+            Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+      - name: Create draft release for publisher review
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$env:VERSION" --target $env:GITHUB_SHA --draft --generate-notes `
+            --title "script-warden $env:VERSION" artifacts/*.msi artifacts/*.zip artifacts/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Creating the draft release failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-distribution
+          path: |
+            artifacts/*.msi
+            artifacts/*.zip
+            artifacts/SHA256SUMS.txt
+            artifacts/winget/

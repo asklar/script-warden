@@ -30,6 +30,7 @@ internal static class Help
                                  cmd.exe, pwsh.exe, cscript.exe, wscript.exe).
               uninstall          Stop monitoring (elevates automatically).
                 --images a,b     Limit to specific interpreters (default: all we installed).
+                --exe-path DIR   Remove only hooks pointing to the executable in DIR.
               status             Show which interpreters are currently monitored.
               serve              Open the audit trail in a local web viewer and launch a browser.
                 --port N         Port to listen on (default: 8787).

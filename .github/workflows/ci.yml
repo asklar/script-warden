@@ -68,4 +68,45 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: script-warden-win-x64
-          path: src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/script-warden.exe
+          path: |
+            src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/*.exe
+            src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/*.dll
+
+  package:
+    name: Installer lifecycle
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build embedded viewer
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Restore packaging tool
+        run: dotnet tool restore
+      - name: Build installer and upgrade
+        run: |
+          dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-x64 -p:Version=0.1.0 -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
+          ./packaging/Build-Package.ps1 -Version 0.1.0
+          dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-x64 -p:Version=0.1.1 -o artifacts/publish
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
+          ./packaging/Build-Package.ps1 -Version 0.1.1
+      - name: Test install, upgrade, downgrade, and uninstall
+        run: |
+          ./packaging/Test-Package.ps1 -InstallerPath "$pwd/artifacts/script-warden-0.1.0-x64.msi" `
+            -UpgradeInstallerPath "$pwd/artifacts/script-warden-0.1.1-x64.msi" -UpgradeVersion 0.1.1
+      - name: Generate WinGet manifests
+        run: ./packaging/New-WinGetManifest.ps1 -Version 0.1.1 -InstallerPath artifacts/script-warden-0.1.1-x64.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer-preview
+          path: |
+            artifacts/*.msi
+            artifacts/winget/
