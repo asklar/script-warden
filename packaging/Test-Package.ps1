@@ -4,6 +4,8 @@ param(
     [Parameter(Mandatory)][string] $UpgradeVersion
 )
 $ErrorActionPreference = 'Stop'
+$InstallerPath = (Resolve-Path $InstallerPath).Path
+$UpgradeInstallerPath = (Resolve-Path $UpgradeInstallerPath).Path
 $root = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 $exe = "$env:ProgramFiles/script-warden/script-warden.exe"
 $installedHook = "`"$($exe.Replace('/', '\'))`" shim"
@@ -11,6 +13,7 @@ $portableHook = '"C:\portable\script-warden.exe" shim'
 $data = Join-Path $env:RUNNER_TEMP "script-warden-package-test-$([guid]::NewGuid())"
 $env:SCRIPT_WARDEN_DATA = $data
 $installed = $false
+$activeInstallerPath = $InstallerPath
 $createdHooks = $false
 
 function Invoke-Msi([string] $Arguments, [int[]] $Expected = @(0, 3010)) {
@@ -72,6 +75,7 @@ try {
     Set-ItemProperty "$root/cscript.exe" -Name Debugger -Value $portableHook
 
     Invoke-Msi "/i `"$UpgradeInstallerPath`""
+    $activeInstallerPath = $UpgradeInstallerPath
     if ((& $exe version) -ne "script-warden $UpgradeVersion.0") { throw 'Upgrade did not replace the executable.' }
     if ((Get-ItemProperty "$root/wscript.exe").Debugger -ne $installedHook) {
         throw 'Major upgrade removed monitoring.'
@@ -93,7 +97,7 @@ try {
     if (-not (Test-Path "$data/analysis.db")) { throw 'Uninstall deleted captured user data.' }
 }
 finally {
-    if ($installed) { Invoke-Msi "/x `"$UpgradeInstallerPath`"" @(0, 3010, 1605) }
+    if ($installed) { Invoke-Msi "/x `"$activeInstallerPath`"" @(0, 3010, 1605) }
     if ($createdHooks) {
         foreach ($image in @('wscript.exe', 'cscript.exe')) {
             $key = "$root/$image"
