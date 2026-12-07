@@ -1,7 +1,7 @@
-namespace ScriptWarden;
+namespace ScriptWarden.Windows;
 
 /// <summary>The set of interpreter images script-warden can hook via IFEO.</summary>
-internal static class ImageCatalog
+public static class ImageCatalog
 {
     /// <summary>Images hooked by default (the ones requested for auditing).</summary>
     public static readonly string[] Default =

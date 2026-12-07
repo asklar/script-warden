@@ -1,5 +1,6 @@
 using Microsoft.Win32;
 using ScriptWarden.Core;
+using ScriptWarden.Windows;
 
 namespace ScriptWarden.Commands;
 
@@ -26,7 +27,9 @@ internal static class RegistryCommands
         }
 
         var lines = new List<string>();
-        int code = 0;
+        int failures = 0;
+        int installed = 0;
+        int skipped = 0;
         try
         {
             string installedExe = opts.Has("no-copy")
@@ -38,12 +41,28 @@ internal static class RegistryCommands
             {
                 foreach (RegistryView view in IfeoRegistry.Views)
                 {
-                    IfeoRegistry.SetDebugger(image, debuggerValue, view);
+                    try
+                    {
+                        if (IfeoRegistry.SetDebugger(image, debuggerValue, view))
+                        {
+                            installed++;
+                            lines.Add($"  monitoring  {image} ({DescribeView(view)})");
+                        }
+                        else
+                        {
+                            skipped++;
+                            lines.Add($"  skipped     {image} ({DescribeView(view)}): debugger belongs to another tool");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        failures++;
+                        lines.Add($"  ERROR       {image} ({DescribeView(view)}): {ex.Message}");
+                    }
                 }
-                lines.Add($"  monitoring  {image}");
             }
 
-            lines.Insert(0, $"Now monitoring {images.Length} interpreter(s):");
+            lines.Insert(0, $"Monitoring hooks installed: {installed}; skipped (other tool): {skipped}; errors: {failures}.");
             lines.Add("");
             lines.Add($"Captured data : {DataRoots.CurrentUserRoot()} (per-user)");
             lines.Add("Run 'script-warden status' to verify, or 'script-warden serve' to review what runs.");
@@ -51,11 +70,11 @@ internal static class RegistryCommands
         catch (Exception ex)
         {
             lines.Add($"ERROR: {ex.Message}");
-            code = 1;
+            failures++;
         }
 
         Emit(lines, resultFile);
-        return code;
+        return failures == 0 && skipped == 0 ? 0 : 1;
     }
 
     public static int Uninstall(string[] args)
@@ -75,7 +94,7 @@ internal static class RegistryCommands
         }
 
         var lines = new List<string>();
-        int code = 0;
+        int failures = 0;
         int removed = 0;
         try
         {
@@ -84,7 +103,15 @@ internal static class RegistryCommands
                 bool any = false;
                 foreach (RegistryView view in IfeoRegistry.Views)
                 {
-                    any |= IfeoRegistry.RemoveOurDebugger(image, view);
+                    try
+                    {
+                        any |= IfeoRegistry.RemoveOurDebugger(image, view);
+                    }
+                    catch (Exception ex)
+                    {
+                        failures++;
+                        lines.Add($"  ERROR    {image} ({DescribeView(view)}): {ex.Message}");
+                    }
                 }
                 if (any)
                 {
@@ -102,11 +129,11 @@ internal static class RegistryCommands
         catch (Exception ex)
         {
             lines.Add($"ERROR: {ex.Message}");
-            code = 1;
+            failures++;
         }
 
         Emit(lines, resultFile);
-        return code;
+        return failures == 0 ? 0 : 1;
     }
 
     public static int Status(string[] args)
@@ -129,6 +156,10 @@ internal static class RegistryCommands
             {
                 Console.WriteLine($"       (32-bit: {x86.Value})");
             }
+            if (x64.State == HookState.Error || x86.State == HookState.Error)
+            {
+                Console.WriteLine($"       (registry read error: 64-bit: {x64.Error ?? "none"}; 32-bit: {x86.Error ?? "none"})");
+            }
         }
 
         Console.WriteLine();
@@ -140,8 +171,12 @@ internal static class RegistryCommands
     {
         HookState.HookedByUs => "monitored",
         HookState.HookedByOther => "other tool",
+        HookState.Error => "error",
         _ => "not monitored",
     };
+
+    private static string DescribeView(RegistryView view) =>
+        view == RegistryView.Registry64 ? "64-bit" : "32-bit";
 
     private static string CopyExe(string? exePathDir, List<string> lines)
     {

@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ScriptWarden.Core\ScriptWarden.Core.csproj" />
     <ProjectReference Include="..\ScriptWarden.Analysis\ScriptWarden.Analysis.csproj" />
+    <ProjectReference Include="..\ScriptWarden.Windows\ScriptWarden.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup>

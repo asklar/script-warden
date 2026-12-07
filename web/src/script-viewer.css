@@ -1,0 +1,62 @@
+:root {
+    color-scheme: light dark;
+    background: Canvas;
+    color: CanvasText;
+    font: 14px/1.5 Consolas, "Cascadia Mono", monospace;
+    --code-keyword: #6f42c1;
+    --code-string: #032f62;
+    --code-comment: #6a737d;
+    --code-literal: #005cc5;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --code-keyword: #d2a8ff;
+        --code-string: #a5d6ff;
+        --code-comment: #8b949e;
+        --code-literal: #79c0ff;
+    }
+}
+
+@media (forced-colors: active) {
+    :root {
+        --code-keyword: LinkText;
+        --code-string: Mark;
+        --code-comment: GrayText;
+        --code-literal: Highlight;
+    }
+}
+
+body {
+    margin: 0;
+    padding: 12px;
+    background: Canvas;
+    color: CanvasText;
+}
+
+pre {
+    margin: 0;
+    white-space: pre;
+    overflow: auto;
+    tab-size: 4;
+}
+
+.hljs-keyword,
+.hljs-built_in,
+.hljs-type {
+    color: var(--code-keyword);
+}
+
+.hljs-string,
+.hljs-attr {
+    color: var(--code-string);
+}
+
+.hljs-comment {
+    color: var(--code-comment);
+}
+
+.hljs-number,
+.hljs-literal {
+    color: var(--code-literal);
+}
