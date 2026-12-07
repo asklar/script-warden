@@ -1,0 +1,63 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="script-warden" Manufacturer="asklar" Version="$(Version)"
+           UpgradeCode="42F1D083-E229-4C46-A966-9813070EBB31" Scope="perMachine"
+           InstallerVersion="500" Compressed="yes">
+    <SummaryInformation Description="Record and review scripts running on Windows" />
+    <MajorUpgrade Schedule="afterInstallExecute"
+                  DowngradeErrorMessage="A newer version of script-warden is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/asklar/script-warden" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/asklar/script-warden/issues" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="script-warden">
+        <Component Id="Executable" Guid="*">
+          <File Id="ScriptWardenExe" Source="$(PublishDir)\script-warden.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="CommandPath" Guid="*">
+          <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]"
+                       Action="set" Part="last" System="yes" />
+          <RegistryValue Root="HKLM" Key="Software\asklar\script-warden"
+                         Name="InstallDirectory" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ScriptWardenProgramsFolder" Name="script-warden">
+        <Component Id="ViewerShortcut" Guid="*">
+          <Shortcut Id="Viewer" Name="script-warden" Target="[INSTALLFOLDER]script-warden.exe"
+                    Arguments="serve" WorkingDirectory="INSTALLFOLDER"
+                    Description="Review captured scripts in your browser" />
+          <RemoveFolder Id="RemoveStartMenuFolder" On="uninstall" />
+          <RegistryValue Root="HKLM" Key="Software\asklar\script-warden"
+                         Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main" Title="script-warden">
+      <ComponentRef Id="Executable" />
+      <ComponentRef Id="CommandPath" />
+      <ComponentRef Id="ViewerShortcut" />
+      <ComponentGroupRef Id="PublishedFiles" />
+    </Feature>
+
+    <!-- The trailing dot avoids a quoted argument ending in a backslash. Keep hooks during
+         major upgrades: the new MSI replaces the executable at the same stable path. -->
+    <CustomAction Id="StopMonitoring" FileRef="ScriptWardenExe"
+                  ExeCommand="uninstall --exe-path &quot;[INSTALLFOLDER].&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="StopMonitoring" Before="RemoveFiles"
+              Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+  <Fragment>
+    <ComponentGroup Id="PublishedFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(PublishDir)\**">
+        <Exclude Files="$(PublishDir)\script-warden.exe" />
+        <Exclude Files="$(PublishDir)\**\*.pdb" />
+      </Files>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

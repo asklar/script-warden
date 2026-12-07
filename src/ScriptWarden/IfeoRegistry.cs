@@ -48,7 +48,7 @@ internal static class IfeoRegistry
     }
 
     /// <summary>Removes our Debugger value only if it currently points at script-warden.</summary>
-    public static bool RemoveOurDebugger(string image, RegistryView view)
+    public static bool RemoveOurDebugger(string image, RegistryView view, string? installedExePath = null)
     {
         using RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
         using RegistryKey? key = baseKey.OpenSubKey($@"{BasePath}\{image}", writable: true);
@@ -57,7 +57,7 @@ internal static class IfeoRegistry
             return false;
         }
 
-        if (key.GetValue("Debugger") is string current && IsOurs(current))
+        if (key.GetValue("Debugger") is string current && IsOurs(current, installedExePath))
         {
             key.DeleteValue("Debugger", throwOnMissingValue: false);
             return true;
@@ -74,6 +74,8 @@ internal static class IfeoRegistry
         return new HookInfo(image, view, state, value);
     }
 
-    public static bool IsOurs(string debuggerValue) =>
-        debuggerValue.Contains(OwnerMarker, StringComparison.OrdinalIgnoreCase);
+    public static bool IsOurs(string debuggerValue, string? installedExePath = null) =>
+        installedExePath is null
+            ? debuggerValue.Contains(OwnerMarker, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(debuggerValue, DebuggerValueFor(installedExePath), StringComparison.OrdinalIgnoreCase);
 }

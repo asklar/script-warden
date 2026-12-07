@@ -79,12 +79,17 @@ internal static class RegistryCommands
         int removed = 0;
         try
         {
+            string? exeDirectory = opts.Get("exe-path");
+            string? installedExePath = exeDirectory is null
+                ? null
+                : Path.GetFullPath(Path.Combine(exeDirectory, "script-warden.exe"));
+
             foreach (string image in images)
             {
                 bool any = false;
                 foreach (RegistryView view in IfeoRegistry.Views)
                 {
-                    any |= IfeoRegistry.RemoveOurDebugger(image, view);
+                    any |= IfeoRegistry.RemoveOurDebugger(image, view, installedExePath);
                 }
                 if (any)
                 {
