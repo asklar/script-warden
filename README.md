@@ -185,6 +185,36 @@ If the AOT link step reports `'vswhere.exe' is not recognized`, add the VS Insta
 dotnet test          # unit + CLI tests
 ```
 
+### Copilot cloud-agent development
+
+The [Copilot setup workflow](.github/workflows/copilot-setup-steps.yml) prepares a
+`windows-latest` runner with .NET 10 and Node 22, installs dependencies, and builds the
+web UI and Release solution using the same commands as CI. Setup is limited to 20 minutes;
+CI runs the tests separately. Native AOT publishing remains manual. To conserve Actions
+minutes, setup validation runs only for PRs changing that workflow or by manual dispatch,
+not on pushes to `main`.
+
+To activate Windows agent sessions:
+
+1. Review and merge the setup workflow into the default branch (`main`).
+2. In repository **Settings > Copilot > Internet access** (under **Copilot in the cloud**),
+   disable Copilot's integrated firewall. Windows is incompatible with that firewall.
+   **This removes Copilot's outbound allowlisting**, not just a Windows build restriction.
+   GitHub recommends larger runners with Azure private networking or isolated self-hosted
+   runners with your own network controls for stronger protection.
+3. Start a **new Actions-backed** Copilot agent session (select **Actions**, not **Cloud**).
+   Linux cloud sandboxes ignore this setup file and cannot become Windows sessions.
+   Confirm the session logs show the Windows runner and successful setup/build steps.
+
+After merging, you can also validate setup manually via **Actions > Copilot Setup Steps >
+Run workflow**. A successful workflow validates setup and compilation, not a complete
+agent session or Native AOT publishing. If setup fails, inspect the logs: Copilot may
+continue with an incomplete environment. These files do not change firewall settings,
+enable autonomous issue processing, or authorize merging; maintainers review and merge PRs.
+
+See GitHub's [agent environment documentation](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/customize-cloud-agent/customize-the-agent-environment)
+and [Cloud versus Actions guidance](https://docs.github.com/en/copilot/concepts/security-governance-and-network-settings/about-cloud-sandboxes#choosing-where-copilot-runs).
+
 ## Notes / caveats
 
 - The IFEO `Debugger` value lives in HKLM, so monitoring is **machine-wide** and affects all users.

@@ -1,0 +1,40 @@
+name: Copilot Setup Steps
+
+# Validate setup changes without adding push-to-main runs.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+
+jobs:
+  # Copilot requires this exact job ID.
+  copilot-setup-steps:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build web UI
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Restore
+        run: dotnet restore ScriptWarden.slnx
+
+      - name: Build
+        run: dotnet build ScriptWarden.slnx -c Release --no-restore
