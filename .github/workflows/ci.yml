@@ -70,22 +70,26 @@ jobs:
           $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
           $cert = Join-Path $env:RUNNER_TEMP 'viewer-test.pfx'
           $cer = Join-Path $env:RUNNER_TEMP 'viewer-test.cer'
+          $artifact = Join-Path $env:RUNNER_TEMP 'viewer-artifact'
+          New-Item -ItemType Directory -Path $artifact -Force | Out-Null
           $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-          winapp cert generate --manifest src/ScriptWarden.Viewer/Package.appxmanifest --output $cert --password $password --export-cer
-          if ($LASTEXITCODE -ne 0) { throw 'Test certificate generation failed.' }
-          winapp package src/ScriptWarden.Viewer/ScriptWardenViewer.csproj --arch x64 --configuration Release --cert $cert --cert-password $password --self-contained --output $env:RUNNER_TEMP/ScriptWardenViewer_x64.msix
-          if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
-          Copy-Item $cer $env:RUNNER_TEMP
-          Remove-Item $cert -Force
+          Write-Output "::add-mask::$password"
+          try {
+            winapp cert generate --manifest src/ScriptWarden.Viewer/Package.appxmanifest --output $cert --password $password --export-cer
+            if ($LASTEXITCODE -ne 0) { throw 'Test certificate generation failed.' }
+            winapp package src/ScriptWarden.Viewer/ScriptWardenViewer.csproj --arch x64 --configuration Release --cert $cert --cert-password $password --self-contained --output (Join-Path $artifact 'ScriptWardenViewer_x64.msix')
+            if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
+            Copy-Item $cer $artifact
+            Copy-Item docs/native-viewer-install.md $artifact
+          } finally {
+            Remove-Item $cert -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Upload downloadable viewer
         uses: actions/upload-artifact@v4
         with:
           name: script-warden-viewer-x64
-          path: |
-            ${{ runner.temp }}/ScriptWardenViewer_x64.msix
-            ${{ runner.temp }}/viewer-test.cer
-            docs/native-viewer-install.md
+          path: ${{ runner.temp }}/viewer-artifact/
           if-no-files-found: error
 
   publish-aot:
