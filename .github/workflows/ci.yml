@@ -71,13 +71,12 @@ jobs:
           npm run build
 
       - name: Install WinApp CLI
-        run: winget install --id Microsoft.WinAppCli --exact --silent --accept-source-agreements --accept-package-agreements
+        uses: microsoft/setup-WinAppCli@v0.3
 
       - name: Create test certificate and package MSIX
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
           $cert = Join-Path $env:RUNNER_TEMP 'viewer-test.pfx'
           $cer = Join-Path $env:RUNNER_TEMP 'viewer-test.cer'
           $artifact = Join-Path $env:RUNNER_TEMP 'viewer-artifact'
