@@ -1,13 +1,19 @@
 # Try the native viewer
 
-Download and extract both artifacts from the same pull request **CI** workflow
-run:
+Open the pull request's **Checks** tab, follow a **CI** job's **Details** link,
+and open the workflow run's **Summary**. Download and extract both artifacts
+for your Windows architecture from the **Artifacts** section of that same run
+(not the pull request's separate **Artifacts** tab):
 
-- `script-warden-viewer-x64`: the x64 viewer MSIX, its public test certificate,
-  and this guide.
-- `script-warden-win-x64`: the self-contained `script-warden.exe` CLI and
-  monitoring redirector, including the browser viewer. No .NET runtime is
-  needed for this executable.
+- `script-warden-viewer-x64` or `script-warden-viewer-arm64`: the viewer MSIX
+  for that architecture, its public test certificate, and this guide.
+- `script-warden-win-x64` or `script-warden-win-arm64`: the self-contained
+  `script-warden.exe` CLI and monitoring redirector, including the browser
+  viewer. No .NET runtime is needed for this executable.
+
+Use the ARM64 artifacts on Windows on Arm and the x64 artifacts on Intel or
+AMD Windows PCs. To check your architecture, open **Settings > System > About**
+and read **System type**. Choose the same architecture for both artifacts.
 
 The viewer requires Windows 10 version 1809 or later and the Microsoft Edge
 WebView2 Runtime. These artifacts are test builds; use a disposable test machine
@@ -32,6 +38,9 @@ In a normal PowerShell window in the same directory, install the package:
 ```powershell
 Add-AppxPackage .\ScriptWardenViewer_x64.msix
 ```
+
+For ARM64, use `.\ScriptWardenViewer_arm64.msix` instead. Use the certificate
+from the same viewer artifact as the MSIX you install.
 
 To install the monitoring engine and enable monitoring, open a normal
 PowerShell window in the directory containing the extracted

@@ -39,8 +39,16 @@ jobs:
         run: dotnet test ScriptWarden.slnx -c Release --no-build --verbosity normal
 
   package-viewer:
-    name: Package native viewer
-    runs-on: windows-latest
+    name: Package native viewer (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     steps:
@@ -79,7 +87,7 @@ jobs:
           try {
             winapp cert generate --manifest src/ScriptWarden.Viewer/Package.appxmanifest --output $cert --password $password --export-cer
             if ($LASTEXITCODE -ne 0) { throw 'Test certificate generation failed.' }
-            winapp package src/ScriptWarden.Viewer/ScriptWardenViewer.csproj --arch x64 --configuration Release --cert $cert --cert-password $password --self-contained --output (Join-Path $artifact 'ScriptWardenViewer_x64.msix')
+            winapp package src/ScriptWarden.Viewer/ScriptWardenViewer.csproj --arch ${{ matrix.arch }} --configuration Release --cert $cert --cert-password $password --self-contained --output (Join-Path $artifact 'ScriptWardenViewer_${{ matrix.arch }}.msix')
             if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
             Copy-Item $cer $artifact
             Copy-Item docs/native-viewer-install.md $artifact
@@ -90,13 +98,21 @@ jobs:
       - name: Upload downloadable viewer
         uses: actions/upload-artifact@v4
         with:
-          name: script-warden-viewer-x64
+          name: script-warden-viewer-${{ matrix.arch }}
           path: ${{ runner.temp }}/viewer-artifact/
           if-no-files-found: error
 
   publish-aot:
-    name: Publish monitoring engine
-    runs-on: windows-latest
+    name: Publish monitoring engine (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     steps:
@@ -119,11 +135,11 @@ jobs:
           npm run build
 
       - name: Publish (Native AOT)
-        run: dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-x64
+        run: dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-${{ matrix.arch }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: script-warden-win-x64
-          path: src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/script-warden.exe
+          name: script-warden-win-${{ matrix.arch }}
+          path: src/ScriptWarden/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish/script-warden.exe
           if-no-files-found: error
