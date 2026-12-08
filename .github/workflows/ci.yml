@@ -95,9 +95,10 @@ jobs:
           if-no-files-found: error
 
   publish-aot:
-    name: Publish AOT binary (manual)
+    name: Publish monitoring engine
     runs-on: windows-latest
-    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -125,3 +126,4 @@ jobs:
         with:
           name: script-warden-win-x64
           path: src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/script-warden.exe
+          if-no-files-found: error

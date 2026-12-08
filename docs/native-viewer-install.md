@@ -1,9 +1,18 @@
 # Try the native viewer
 
-Download and extract the `script-warden-viewer-x64` artifact from the pull
-request's **CI** workflow run. It contains an x64 MSIX, its public test
-certificate, and this guide. The viewer requires Windows 10 version 1809 or
-later and the Microsoft Edge WebView2 Runtime.
+Download and extract both artifacts from the same pull request **CI** workflow
+run:
+
+- `script-warden-viewer-x64`: the x64 viewer MSIX, its public test certificate,
+  and this guide.
+- `script-warden-win-x64`: the self-contained `script-warden.exe` CLI and
+  monitoring redirector, including the browser viewer. No .NET runtime is
+  needed for this executable.
+
+The viewer requires Windows 10 version 1809 or later and the Microsoft Edge
+WebView2 Runtime. These artifacts are test builds; use a disposable test machine
+without an existing Script Warden installation. The CLI executable is unsigned.
+Download artifacts only from a workflow run you trust.
 
 The package is signed with a new self-signed certificate for each workflow run,
 not a production certificate. Only trust an artifact obtained from a workflow
@@ -24,18 +33,39 @@ In a normal PowerShell window in the same directory, install the package:
 Add-AppxPackage .\ScriptWardenViewer_x64.msix
 ```
 
-Launch **ScriptWardenViewer** from the Start menu without elevation. To remove
-the application, uninstall it from Windows Settings. To remove trust afterwards,
-open an administrator PowerShell window in the extracted artifact directory:
+To install the monitoring engine and enable monitoring, open a normal
+PowerShell window in the directory containing the extracted
+`script-warden.exe` and run:
+
+```powershell
+.\script-warden.exe install
+.\script-warden.exe status
+```
+
+Approve the administrator prompt. This copies the executable to
+`%ProgramFiles%\script-warden\script-warden.exe` and installs machine-wide
+interpreter hooks affecting all users. Review the command output for skipped
+hooks or errors; hooks belonging to other tools are not replaced. If an
+existing installed executable is in use, the command may keep that older
+copy rather than replace it; check the output before assuming you are running
+the PR build. Do not use `--no-copy` from the extracted download directory:
+hooks must point to a stable location that remains available to all users.
+
+Launch **ScriptWardenViewer** from the Start menu without elevation. The
+viewer can enable or disable hooks using the installed CLI; capture pause is a
+separate setting. Some SYSTEM capture data may be unavailable to an unelevated
+viewer.
+
+To stop monitoring, run `.\script-warden.exe uninstall` from the extracted
+CLI directory and approve the administrator prompt. This removes Script
+Warden's hooks but leaves the installed executable and captured data in place.
+Verify the result with `.\script-warden.exe status`.
+
+To remove the application, uninstall it from Windows Settings. To remove trust
+afterwards, open an administrator PowerShell window in the extracted viewer
+artifact directory:
 
 ```powershell
 $thumbprint = (Get-PfxCertificate .\viewer-test.cer).Thumbprint
 Remove-Item "Cert:\LocalMachine\TrustedPeople\$thumbprint"
 ```
-
-The viewer is separate from the monitoring engine. Monitoring controls expect
-the existing `script-warden.exe` CLI at
-`%ProgramFiles%\script-warden\script-warden.exe`; installing the viewer does
-not install or remove monitoring hooks. Enabling or disabling machine-wide
-monitoring requires administrator approval. Capture pause is a separate setting.
-Some SYSTEM capture data may be unavailable to an unelevated viewer.
