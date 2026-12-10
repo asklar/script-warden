@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.Win32;
 using ScriptWarden.Core;
+using ScriptWarden.Windows;
 
 namespace ScriptWarden.Commands;
 
@@ -58,6 +59,7 @@ internal static class DiagnoseCommand
     {
         HookState.HookedByUs => "monitored",
         HookState.HookedByOther => "other tool",
+        HookState.Error => "error",
         _ => "not monitored",
     };
 

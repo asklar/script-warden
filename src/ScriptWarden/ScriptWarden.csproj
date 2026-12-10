@@ -18,22 +18,19 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ScriptWarden.Core\ScriptWarden.Core.csproj" />
+    <ProjectReference Include="..\ScriptWarden.Analysis\ScriptWarden.Analysis.csproj" />
+    <ProjectReference Include="..\ScriptWarden.Windows\ScriptWarden.Windows.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="ScriptWarden.Cli.Tests" />
   </ItemGroup>
 
-  <!-- Single-file SPA produced by the Vite build (web\dist\index.html). Embedded so the
-       tool remains one self-contained native exe. Optional at build time. -->
+  <!-- Single-file SPA produced by the Vite build (web\dist\index.html). Embedded in the
+       native executable; SQLite's native DLL is shipped alongside it. Optional at build time. -->
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\..\..\web\dist\index.html')">
     <EmbeddedResource Include="..\..\web\dist\index.html">
       <LogicalName>ScriptWarden.WebUI.index.html</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.9" />
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
-  </ItemGroup>
-
 </Project>

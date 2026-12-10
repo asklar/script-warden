@@ -8,7 +8,7 @@ namespace ScriptWarden.Analysis;
 /// opened lazily and reused; <see cref="Refresh"/> is the explicit user-initiated gesture (ingest +
 /// enrich), reloading taxonomies each time so edits are picked up.
 /// </summary>
-internal sealed class AnalysisService : IDisposable
+public sealed class AnalysisService : IDisposable
 {
     private readonly object _lock = new();
     private AnalysisStore? _store;

@@ -15,7 +15,7 @@ namespace ScriptWarden.Analysis;
 /// "which scripts mention X?". Re-running <c>analyze</c> ingests only new events; if the taxonomies
 /// changed, it re-labels the existing events from stored JSON (no file re-read).
 /// </summary>
-internal sealed class AnalysisStore : IDisposable
+public sealed class AnalysisStore : IDisposable
 {
     private const int SchemaVersion = 1;
     private const string EngineVersion = "3"; // bump to force re-labeling of existing events
