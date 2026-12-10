@@ -93,6 +93,7 @@ jobs:
           }
 
       - name: Upload downloadable viewer
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: script-warden-viewer-${{ matrix.arch }}
@@ -135,6 +136,7 @@ jobs:
         run: dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-${{ matrix.arch }}
 
       - name: Upload artifact
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: script-warden-win-${{ matrix.arch }}

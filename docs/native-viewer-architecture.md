@@ -216,7 +216,9 @@ dotnet build src\ScriptWarden.Viewer\ScriptWardenViewer.csproj -c Debug -p:Platf
 dotnet test tests\ScriptWarden.Cli.Tests\ScriptWarden.Cli.Tests.csproj --filter "FullyQualifiedName~ViewerTests|FullyQualifiedName~IfeoChangeWatcherTests"
 ```
 
-CI packages x64 and ARM64 MSIX artifacts. Both
+CI builds and validates x64 and ARM64 MSIX packages on pull requests, but uploads
+downloadable viewer and monitoring-engine artifacts only on manual
+`workflow_dispatch` runs to conserve Actions storage. Both
 `winapp package --self-contained` and `-p SelfContained=true` are intentional:
 the former bundles the Windows App SDK, while the latter bundles .NET.
 Packaging verifies that `coreclr.dll` is present. The architecture-specific

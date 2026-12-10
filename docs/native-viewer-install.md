@@ -3,10 +3,11 @@
 For implementation details, see the
 [native viewer design and architecture](native-viewer-architecture.md).
 
-Open the pull request's **Checks** tab, follow a **CI** job's **Details** link,
-and open the workflow run's **Summary**. Download and extract both artifacts
-for your Windows architecture from the **Artifacts** section of that same run
-(not the pull request's separate **Artifacts** tab):
+Pull request checks build and validate the packages without uploading artifacts.
+To get downloadable builds, open **Actions > CI > Run workflow**, select the
+branch to test, and start a manual run. Once it succeeds, open that run's
+**Summary** and download and extract both artifacts for your Windows architecture
+from its **Artifacts** section:
 
 - `script-warden-viewer-x64` or `script-warden-viewer-arm64`: the viewer MSIX
   for that architecture, its public test certificate, and this guide.
