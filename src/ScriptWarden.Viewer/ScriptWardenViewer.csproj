@@ -17,12 +17,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\..\..\web\dist\script-viewer.html')">
-    <EmbeddedResource Include="..\..\web\dist\script-viewer.html">
-      <LogicalName>ScriptWardenViewer.ScriptViewer.html</LogicalName>
-    </EmbeddedResource>
-  </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\ScriptWarden.Core\ScriptWarden.Core.csproj" />
     <ProjectReference Include="..\ScriptWarden.Analysis\ScriptWarden.Analysis.csproj" />
@@ -64,6 +58,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="WinUIEdit" Version="0.0.5-prerelease" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.8.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinUIAnalyzer" Version="0.8.0" PrivateAssets="all" />
   </ItemGroup>

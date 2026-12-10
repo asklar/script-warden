@@ -59,17 +59,6 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Build script viewer assets
-        working-directory: web
-        run: |
-          npm ci
-          npm run build
-
       - name: Install WinApp CLI
         uses: microsoft/setup-WinAppCli@v0.3
 
@@ -86,8 +75,17 @@ jobs:
           try {
             winapp cert generate --manifest src/ScriptWarden.Viewer/Package.appxmanifest --output $cert --password $password --export-cer
             if ($LASTEXITCODE -ne 0) { throw 'Test certificate generation failed.' }
-            winapp package src/ScriptWarden.Viewer/ScriptWardenViewer.csproj --arch ${{ matrix.arch }} --configuration Release --cert $cert --cert-password $password --self-contained --output (Join-Path $artifact 'ScriptWardenViewer_${{ matrix.arch }}.msix')
+            winapp package src/ScriptWarden.Viewer/ScriptWardenViewer.csproj --arch ${{ matrix.arch }} --configuration Release --cert $cert --cert-password $password --self-contained -p SelfContained=true --output (Join-Path $artifact 'ScriptWardenViewer_${{ matrix.arch }}.msix')
             if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
+            $package = [IO.Compression.ZipFile]::OpenRead((Join-Path $artifact 'ScriptWardenViewer_${{ matrix.arch }}.msix'))
+            try {
+              if (!$package.GetEntry('coreclr.dll')) { throw 'The viewer MSIX is missing its .NET runtime.' }
+              if (!$package.GetEntry('WinUIEditor.dll') -or !$package.GetEntry('WinUIEditorCsWinRT.dll') -or !$package.GetEntry('WinUIEditor.pri')) {
+                throw 'The viewer MSIX is missing its native script editor.'
+              }
+            } finally {
+              $package.Dispose()
+            }
             Copy-Item $cer $artifact
             Copy-Item docs/native-viewer-install.md $artifact
           } finally {

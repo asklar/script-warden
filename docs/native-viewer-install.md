@@ -1,5 +1,8 @@
 # Try the native viewer
 
+For implementation details, see the
+[native viewer design and architecture](native-viewer-architecture.md).
+
 Open the pull request's **Checks** tab, follow a **CI** job's **Details** link,
 and open the workflow run's **Summary**. Download and extract both artifacts
 for your Windows architecture from the **Artifacts** section of that same run
@@ -15,9 +18,11 @@ Use the ARM64 artifacts on Windows on Arm and the x64 artifacts on Intel or
 AMD Windows PCs. To check your architecture, open **Settings > System > About**
 and read **System type**. Choose the same architecture for both artifacts.
 
-The viewer requires Windows 10 version 1809 or later and the Microsoft Edge
-WebView2 Runtime. These artifacts are test builds; use a disposable test machine
-without an existing Script Warden installation. The CLI executable is unsigned.
+The viewer bundles .NET and the Windows App SDK. It requires Windows 10 version
+1809 or later. Script preview uses the native WinUIEdit/Scintilla control with
+syntax highlighting and read-only selection/copy; no WebView2 Runtime is
+required. These artifacts are test builds; use a disposable test machine without
+an existing Script Warden installation. The CLI executable is unsigned.
 Download artifacts only from a workflow run you trust.
 
 The package is signed with a new self-signed certificate for each workflow run,

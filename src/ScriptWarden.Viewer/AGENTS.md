@@ -2,6 +2,8 @@
 
 This is a WinUI 3 app built with the
 [Windows App SDK](https://learn.microsoft.com/windows/apps/windows-app-sdk/).
+Read `docs/native-viewer-architecture.md` for page boundaries, state flow,
+the native script editor, packaging requirements, and validation expectations.
 
 ## Use the WinApp CLI
 
@@ -74,6 +76,10 @@ Use the repository-local Microsoft skills in `.github/skills`:
 
 Microsoft Learn and native Gallery samples are the design baseline. Generic
 web design guidance does not replace native WinUI control guidance.
+API presence is not proof of desktop compatibility: check runtime prerequisites
+such as CoreWindow. For contrast notifications, use window-bound
+`Microsoft.UI.System.ThemeSettings.Changed`, not the UWP
+`AccessibilitySettings.HighContrastChanged` event.
 
 Review every affected page and dialog, not just the changed control. Check each
 control's purpose and commit semantics, measure margins and padding in DIPs,

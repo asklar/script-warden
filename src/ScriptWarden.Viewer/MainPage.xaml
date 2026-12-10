@@ -8,6 +8,7 @@
     xmlns:analysis="using:ScriptWarden.Analysis"
     xmlns:vm="using:ScriptWardenViewer.ViewModels"
     xmlns:local="using:ScriptWardenViewer"
+    xmlns:editor="using:WinUIEditor"
     Loaded="Page_Loaded"
     Unloaded="Page_Unloaded"
     ActualThemeChanged="Page_ActualThemeChanged">
@@ -256,8 +257,12 @@
                                                           ToolTipService.ToolTip="Wrap long lines without changing the captured script" />
                                         </Grid>
                                     </StackPanel>
-                                    <WebView2 x:Name="ScriptPreview" Grid.Row="1" Visibility="{x:Bind Visible(ViewModel.CanSaveScript)}"
-                                              AutomationProperties.Name="Read-only captured script" AutomationProperties.AutomationId="ScriptPreview" />
+                                    <editor:CodeEditorControl x:Name="ScriptPreview" Grid.Row="1" HighlightingLanguage="plaintext"
+                                                              Foreground="{ThemeResource CodeForegroundBrush}" Background="{ThemeResource CodeBackgroundBrush}"
+                                                              Visibility="{x:Bind Visible(ViewModel.CanSaveScript)}"
+                                                              Loaded="ScriptPreview_Loaded" SyntaxHighlightingApplied="ScriptPreview_SyntaxHighlightingApplied"
+                                                              AutomationProperties.Name="Read-only captured script"
+                                                              AutomationProperties.AutomationId="ScriptPreview" />
                                 </Grid>
                             </Grid>
                         </Grid>

@@ -1,18 +1,17 @@
-using System.Reflection;
-using System.Text;
-using System.Text.Json;
 using System.ComponentModel;
 using Microsoft.Win32;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.System;
 using ScriptWarden.Analysis;
 using ScriptWarden.Core;
 using ScriptWarden.Windows;
 using ScriptWardenViewer.ViewModels;
 using Windows.Storage.Pickers;
 using Windows.UI.ViewManagement;
+using WinUIEditor;
 
 namespace ScriptWardenViewer;
 
@@ -20,6 +19,7 @@ public sealed partial class MainPage : Page
 {
     private readonly List<IDisposable> _watchers = [];
     private readonly UISettings _uiSettings = new();
+    private ThemeSettings? _themeSettings;
     private bool _initialized;
     private bool _active;
     private bool _processingChanges;
@@ -27,8 +27,10 @@ public sealed partial class MainPage : Page
     private bool _eventsPending;
     private bool _syncingSelections;
     private string _watcherError = "";
-    private bool _scriptPreviewReady;
-    private string? _scriptPreviewDocumentUri;
+    private bool _scriptEditorReady;
+    private string? _renderedScriptText;
+    private ScriptLanguage _renderedScriptLanguage;
+    private int _renderedScriptByteLength;
     private string? _inspectedEventId;
 
     public MainPageViewModel ViewModel { get; } = new();
@@ -51,6 +53,9 @@ public sealed partial class MainPage : Page
         Navigation.SelectedItem = EventsNavigationItem;
         try
         {
+            _themeSettings = ThemeSettings.CreateForWindowId(App.Window.AppWindow.Id);
+            _themeSettings.Changed += ThemeSettings_Changed;
+            _uiSettings.TextScaleFactorChanged += TextScaleFactorChanged;
             if (!_initialized)
             {
                 await ViewModel.InitializeAsync();
@@ -73,6 +78,9 @@ public sealed partial class MainPage : Page
         _active = false;
         App.Window.Activated -= Window_Activated;
         App.Window.Closed -= Window_Closed;
+        if (_themeSettings is not null) _themeSettings.Changed -= ThemeSettings_Changed;
+        _themeSettings = null;
+        _uiSettings.TextScaleFactorChanged -= TextScaleFactorChanged;
         foreach (IDisposable watcher in _watchers) watcher.Dispose();
         _watchers.Clear();
     }
@@ -371,83 +379,94 @@ public sealed partial class MainPage : Page
         ViewModel.MinDurationMs = double.NaN;
     }
 
-    private async Task InitializeScriptPreviewAsync()
+    private void RenderScript()
     {
+        if (!_scriptEditorReady) return;
+        string text = ViewModel.CurrentScriptText;
+        ScriptLanguage language = ViewModel.SelectedScript?.Language ?? ScriptLanguage.Unknown;
+        int byteLength = ViewModel.ScriptBytes?.Length ?? 0;
         try
         {
-            await ScriptPreview.EnsureCoreWebView2Async();
-            ScriptPreview.CoreWebView2.Settings.AreDevToolsEnabled = false;
-            ScriptPreview.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
-            ScriptPreview.CoreWebView2.NavigationStarting += (_, args) =>
+            Editor editor = ScriptPreview.Editor;
+            if (_renderedScriptText != text || _renderedScriptLanguage != language || _renderedScriptByteLength != byteLength)
             {
-                if (!string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(args.Uri, _scriptPreviewDocumentUri, StringComparison.Ordinal))
+                editor.ReadOnly = false;
+                try
                 {
-                    args.Cancel = true;
-                    ViewModel.ScriptMessage = "The script preview blocked an unexpected navigation.";
+                    editor.SetText(text);
+                    editor.EmptyUndoBuffer();
                 }
-            };
-            ScriptPreview.CoreWebView2.NavigationCompleted += (_, args) =>
-            {
-                if (!args.IsSuccess && !ViewModel.ScriptMessage.StartsWith("The script preview blocked", StringComparison.Ordinal))
-                    ViewModel.ScriptMessage = $"Script preview could not load: {args.WebErrorStatus}.";
-            };
-            ScriptPreview.CoreWebView2.ProcessFailed += (_, args) =>
-                ViewModel.ScriptMessage = $"Script preview stopped: {args.ProcessFailedKind}.";
-            ScriptPreview.CoreWebView2.WebMessageReceived += ScriptPreview_WebMessageReceived;
-            using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ScriptWardenViewer.ScriptViewer.html");
-            if (stream is null)
-            {
-                ViewModel.ScriptMessage = "The syntax highlighter asset is missing. Build the web project before building the app.";
-                return;
+                finally
+                {
+                    editor.ReadOnly = true;
+                }
+                NativeScriptPreview.SetLanguage(editor, language, byteLength);
+                _renderedScriptText = text;
+                _renderedScriptLanguage = language;
+                _renderedScriptByteLength = byteLength;
             }
-            using var reader = new StreamReader(stream);
-            string html = await reader.ReadToEndAsync();
-            _scriptPreviewDocumentUri = "data:text/html;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(html));
-            ScriptPreview.CoreWebView2.Navigate(_scriptPreviewDocumentUri);
+            ApplyScriptStyles();
+            UpdateScriptWrapping();
+            ScriptPreview.Visibility = Visibility.Visible;
         }
         catch (Exception ex)
         {
-            ViewModel.ScriptMessage = $"Script preview could not be initialized: {ex.Message}";
+            ViewModel.ScriptMessage = $"Could not display the captured script: {ex.Message}";
+            ScriptPreview.Visibility = Visibility.Collapsed;
         }
     }
 
-    private void ScriptPreview_WebMessageReceived(object? sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
+    private void ScriptPreview_Loaded(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            using JsonDocument document = JsonDocument.Parse(e.WebMessageAsJson);
-            if (document.RootElement.TryGetProperty("type", out JsonElement type) &&
-                type.GetString() == "ready")
-            {
-                _scriptPreviewReady = true;
-                _ = RenderScriptAsync();
-            }
-        }
-        catch (JsonException)
-        {
-        }
+        _scriptEditorReady = true;
+        ScriptPreview.Editor.ReadOnly = true;
+        ScriptPreview.LayoutUpdated -= ScriptPreview_LayoutUpdated;
+        if (!NameScriptDocument(ScriptPreview)) ScriptPreview.LayoutUpdated += ScriptPreview_LayoutUpdated;
+        RenderScript();
     }
 
-    private Task RenderScriptAsync()
+    private void ScriptPreview_LayoutUpdated(object? sender, object args)
     {
-        if (!_scriptPreviewReady)
-        {
-            return Task.CompletedTask;
-        }
-        string payload = JsonSerializer.Serialize(new
-        {
-            type = "script",
-            text = ViewModel.CurrentScriptText,
-            language = ViewModel.ScriptLanguage,
-            theme = ActualTheme == ElementTheme.Light ? "light" : "dark",
-            wrap = WrapScript.IsChecked != false,
-        });
-        ScriptPreview.CoreWebView2.PostWebMessageAsJson(payload);
-        return Task.CompletedTask;
+        if (NameScriptDocument(ScriptPreview)) ScriptPreview.LayoutUpdated -= ScriptPreview_LayoutUpdated;
     }
 
-    private async void WrapScript_Click(object sender, RoutedEventArgs e) => await RenderScriptAsync();
+    private static bool NameScriptDocument(DependencyObject node)
+    {
+        if (node is EditorBaseControl editor)
+        {
+            AutomationProperties.SetName(editor, "Captured script");
+            AutomationProperties.SetAutomationId(editor, "ScriptPreviewText");
+            return true;
+        }
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(node); index++)
+            if (NameScriptDocument(VisualTreeHelper.GetChild(node, index))) return true;
+        return false;
+    }
+
+    private void WrapScript_Click(object sender, RoutedEventArgs e) => UpdateScriptWrapping();
+
+    private void UpdateScriptWrapping()
+    {
+        if (!_scriptEditorReady) return;
+        bool wrap = WrapScript.IsChecked != false;
+        ScriptPreview.Editor.WrapMode = wrap ? Wrap.Word : Wrap.None;
+        ScriptPreview.Editor.HScrollBar = !wrap;
+    }
+
+    private void ThemeSettings_Changed(ThemeSettings sender, object args) =>
+        App.DispatcherQueue.TryEnqueue(ApplyScriptStyles);
+
+    private void TextScaleFactorChanged(UISettings sender, object args) =>
+        App.DispatcherQueue.TryEnqueue(ApplyScriptStyles);
+
+    private void ScriptPreview_SyntaxHighlightingApplied(object sender, ElementTheme args) => ApplyScriptStyles();
+
+    private void ApplyScriptStyles()
+    {
+        if (_scriptEditorReady)
+            NativeScriptPreview.ApplyStyles(ScriptPreview.Editor, ViewModel.SelectedScript?.Language ?? ScriptLanguage.Unknown,
+                ActualTheme, _themeSettings?.HighContrast == true, _uiSettings.TextScaleFactor);
+    }
 
     private async Task RefreshEventsSafelyAsync()
     {
@@ -480,13 +499,12 @@ public sealed partial class MainPage : Page
             return;
         }
         await ViewModel.LoadScriptAsync(script);
-        if (!_scriptPreviewReady) await InitializeScriptPreviewAsync();
-        await RenderScriptAsync();
+        RenderScript();
     }
 
     private async void SaveScript_Click(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.SelectedScript is null || ViewModel.ScriptBytes is null)
+        if (ViewModel.SelectedScript is not { } script || ViewModel.ScriptBytes is not { } bytes)
         {
             ViewModel.ScriptMessage = "Select a script before saving.";
             return;
@@ -497,9 +515,9 @@ public sealed partial class MainPage : Page
             var picker = new FileSavePicker
             {
                 SuggestedStartLocation = PickerLocationId.Downloads,
-                SuggestedFileName = ViewModel.SelectedScript.Sha256 + ViewModel.SelectedScript.Extension,
+                SuggestedFileName = script.Sha256 + script.Extension,
             };
-            picker.FileTypeChoices.Add("Captured script", [ViewModel.SelectedScript.Extension]);
+            picker.FileTypeChoices.Add("Captured script", [script.Extension]);
             WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
             var file = await picker.PickSaveFileAsync();
             if (file is null)
@@ -507,8 +525,8 @@ public sealed partial class MainPage : Page
                 ViewModel.ScriptMessage = "Save cancelled.";
                 return;
             }
-            await File.WriteAllBytesAsync(file.Path, ViewModel.ScriptBytes);
-            ViewModel.ScriptMessage = $"Saved captured bytes to {file.Path}.";
+            await File.WriteAllBytesAsync(file.Path, bytes);
+            ViewModel.ScriptMessage = $"Saved {bytes.Length:N0} captured bytes.";
         }
         catch (Exception ex)
         {
@@ -645,5 +663,5 @@ public sealed partial class MainPage : Page
         };
     }
 
-    private async void Page_ActualThemeChanged(FrameworkElement sender, object args) => await RenderScriptAsync();
+    private void Page_ActualThemeChanged(FrameworkElement sender, object args) => ApplyScriptStyles();
 }
