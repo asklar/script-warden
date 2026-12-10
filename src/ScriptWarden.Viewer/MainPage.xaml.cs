@@ -1,44 +1,375 @@
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
+using System.ComponentModel;
+using Microsoft.Win32;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Automation;
 using ScriptWarden.Analysis;
 using ScriptWarden.Core;
+using ScriptWarden.Windows;
 using ScriptWardenViewer.ViewModels;
 using Windows.Storage.Pickers;
+using Windows.UI.ViewManagement;
 
 namespace ScriptWardenViewer;
 
 public sealed partial class MainPage : Page
 {
-    private readonly DispatcherTimer _autoRefreshTimer = new();
+    private readonly List<IDisposable> _watchers = [];
+    private readonly UISettings _uiSettings = new();
     private bool _initialized;
-    private bool _refreshing;
+    private bool _active;
+    private bool _processingChanges;
+    private bool _statusPending;
+    private bool _eventsPending;
+    private bool _syncingSelections;
+    private string _watcherError = "";
     private bool _scriptPreviewReady;
+    private string? _scriptPreviewDocumentUri;
+    private string? _inspectedEventId;
 
     public MainPageViewModel ViewModel { get; } = new();
 
     public MainPage()
     {
         InitializeComponent();
-        _autoRefreshTimer.Interval = TimeSpan.FromSeconds(30);
-        _autoRefreshTimer.Tick += async (_, _) => await RefreshEventsSafelyAsync();
+        ViewModel.PropertyChanged += ViewModel_PropertyChanged;
     }
 
     private async void Page_Loaded(object sender, RoutedEventArgs e)
     {
-        if (_initialized)
+        if (_active)
         {
             return;
         }
-        _initialized = true;
-        await ViewModel.InitializeAsync();
-        await InitializeScriptPreviewAsync();
-        _autoRefreshTimer.Start();
+        _active = true;
+        App.Window.Activated += Window_Activated;
+        App.Window.Closed += Window_Closed;
+        Navigation.SelectedItem = EventsNavigationItem;
+        try
+        {
+            if (!_initialized)
+            {
+                await ViewModel.InitializeAsync();
+                _initialized = true;
+            }
+            StartWatching();
+            QueueRefresh(status: true, events: true);
+        }
+        catch (Exception ex)
+        {
+            ViewModel.StatusError = $"Could not initialize the viewer: {ex.Message}";
+        }
     }
 
-    private void Page_Unloaded(object sender, RoutedEventArgs e) => _autoRefreshTimer.Stop();
+    private void Page_Unloaded(object sender, RoutedEventArgs e) => StopWatching();
+    private void Window_Closed(object sender, WindowEventArgs args) => StopWatching();
+
+    private void StopWatching()
+    {
+        _active = false;
+        App.Window.Activated -= Window_Activated;
+        App.Window.Closed -= Window_Closed;
+        foreach (IDisposable watcher in _watchers) watcher.Dispose();
+        _watchers.Clear();
+    }
+
+    private void StartWatching()
+    {
+        foreach (IDisposable watcher in _watchers) watcher.Dispose();
+        _watchers.Clear();
+        _watcherError = "";
+        foreach (RegistryView view in IfeoRegistry.Views)
+        {
+            try
+            {
+                _watchers.Add(new IfeoChangeWatcher(view,
+                    () => DispatchRefresh(status: true, events: false),
+                    WatcherFailed));
+            }
+            catch (Exception ex)
+            {
+                _watcherError += $"Live monitoring updates are unavailable for {view}: {ex.Message} ";
+            }
+        }
+        string userRoot = DataRoots.CurrentUserRoot();
+        DataRoots.EnsureLayout(userRoot);
+        foreach (ResolvedRoot root in DataRoots.ForViewer().Where(root => root.Exists && root.Readable))
+        {
+            try
+            {
+                var watcher = new FileSystemWatcher(root.Path)
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite,
+                };
+                bool isUser = root.Origin == AuditOrigin.CurrentUser;
+                string eventsPath = DataRoots.EventsDir(root.Path);
+                void Changed(object sender, FileSystemEventArgs args)
+                {
+                    bool config = isUser && string.Equals(args.FullPath, ConfigStore.ConfigPath(userRoot), StringComparison.OrdinalIgnoreCase);
+                    bool events = args.FullPath.StartsWith(eventsPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(args.FullPath, eventsPath, StringComparison.OrdinalIgnoreCase);
+                    if (config || events) DispatchRefresh(config, events);
+                }
+                watcher.Changed += Changed;
+                watcher.Created += Changed;
+                watcher.Deleted += Changed;
+                watcher.Renamed += (sender, args) =>
+                {
+                    Changed(sender, args);
+                    Changed(sender, new FileSystemEventArgs(WatcherChangeTypes.Deleted,
+                        Path.GetDirectoryName(args.OldFullPath)!, Path.GetFileName(args.OldFullPath)));
+                };
+                watcher.Error += (_, args) => WatcherFailed(args.GetException());
+                watcher.EnableRaisingEvents = true;
+                _watchers.Add(watcher);
+            }
+            catch (Exception ex)
+            {
+                _watcherError += $"Live updates for {root.Origin} captures are unavailable: {ex.Message} ";
+            }
+        }
+    }
+
+    private void WatcherFailed(Exception error) =>
+        App.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_active) return;
+            _watcherError = $"Live updates stopped: {error.Message}. Return to this window to reconnect.";
+            ViewModel.StatusError = _watcherError;
+        });
+
+    private void DispatchRefresh(bool status, bool events) =>
+        App.DispatcherQueue.TryEnqueue(() => QueueRefresh(status, events));
+
+    private async void QueueRefresh(bool status, bool events)
+    {
+        if (!_active) return;
+        _statusPending |= status;
+        _eventsPending |= events;
+        if (_processingChanges) return;
+        _processingChanges = true;
+        try
+        {
+            while (_active && (_statusPending || _eventsPending))
+            {
+                // Coalesce bursts from an atomic config save or a multi-interpreter install.
+                await Task.Delay(150);
+                bool refreshStatus = _statusPending;
+                bool refreshEvents = _eventsPending;
+                _statusPending = _eventsPending = false;
+                if (refreshStatus)
+                {
+                    try
+                    {
+                        await ViewModel.RefreshMonitoringAsync();
+                        ViewModel.StatusError = string.Join(" ", new[] { ViewModel.StatusError, _watcherError }.Where(s => s.Length > 0));
+                    }
+                    catch (Exception ex)
+                    {
+                        ViewModel.MonitoringSummary = "Monitoring status unavailable";
+                        ViewModel.CaptureSummary = "Capture state unknown";
+                        ViewModel.StatusError = $"Could not refresh monitoring status: {ex.Message}";
+                    }
+                }
+                if (refreshEvents) await RefreshEventsSafelyAsync();
+            }
+        }
+        finally
+        {
+            _processingChanges = false;
+        }
+    }
+
+    private void Window_Activated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == WindowActivationState.Deactivated || !_initialized) return;
+        try
+        {
+            StartWatching();
+            QueueRefresh(status: true, events: true);
+        }
+        catch (Exception ex)
+        {
+            ViewModel.StatusError = $"Could not reconnect live updates: {ex.Message}";
+        }
+    }
+
+    public bool Not(bool value) => !value;
+    public Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility Hidden(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
+    public bool CanSaveSettings(bool dirty, bool busy) => dirty && !busy;
+    public bool HasItems(int count) => count > 0;
+    public Visibility ShowMessage(bool hasMessage, bool failed) => Visible(hasMessage && !failed);
+    public Visibility ShowEmpty(bool empty, bool busy) => Visible(empty && !busy);
+    public Visibility ShowAnalysisEmpty(bool empty, bool busy, bool failed) => Visible(empty && !busy && !failed);
+    public static string RollupMeasures(int count, long totalMs) => $"{count:N0} events | {totalMs:N0} ms total";
+
+    private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ViewModel.HasSelectedEvent)) UpdateEventLayout();
+        if (args.PropertyName == nameof(ViewModel.HasSelectedRollup)) UpdateAnalysisLayout();
+        if (args.PropertyName == nameof(ViewModel.SelectedEvent) && ViewModel.SelectedEvent?.EventId != _inspectedEventId)
+        {
+            _inspectedEventId = ViewModel.SelectedEvent?.EventId;
+            EventSections.SelectedItem = EventDetailsSection;
+        }
+        if (args.PropertyName == nameof(ViewModel.LabelFilter)) SyncSelection(AnalysisLabelList, ViewModel.LabelFilter);
+        if (args.PropertyName == nameof(ViewModel.ParentFilter)) SyncSelection(EventParentList, ViewModel.ParentFilter);
+        if (args.PropertyName == nameof(ViewModel.ExcludedImagesText)) SyncSelection(ExcludedInterpreterList, ViewModel.ExcludedImagesText);
+    }
+
+    private void SyncSelection(ListView list, string names)
+    {
+        if (list is null || _syncingSelections) return;
+        _syncingSelections = true;
+        try
+        {
+            string[] selected = names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            list.SelectedItems.Clear();
+            foreach (string item in list.Items.OfType<string>())
+            {
+                if (selected.Contains(item, StringComparer.OrdinalIgnoreCase)) list.SelectedItems.Add(item);
+            }
+        }
+        finally
+        {
+            _syncingSelections = false;
+        }
+    }
+
+    private void AnalysisLabels_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_syncingSelections) ViewModel.LabelFilter = string.Join(", ", AnalysisLabelList.SelectedItems.OfType<string>());
+    }
+
+    private void EventParents_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_syncingSelections) ViewModel.ParentFilter = string.Join(", ", EventParentList.SelectedItems.OfType<string>());
+    }
+
+    private void ExcludedInterpreters_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!_syncingSelections) ViewModel.ExcludedImagesText = string.Join(", ", ExcludedInterpreterList.SelectedItems.OfType<string>());
+    }
+
+    private async void GroupBy_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_initialized && AnalysisPage.Visibility == Visibility.Visible) await ViewModel.ApplyAnalysisFiltersAsync();
+    }
+
+    private void Navigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (EventsPage is null) return;
+        string destination = args.IsSettingsSelected ? "settings" : (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "events";
+        EventsPage.Visibility = Visible(destination == "events");
+        AnalysisPage.Visibility = Visible(destination == "analysis");
+        SettingsPage.Visibility = Visible(destination == "settings");
+        Navigation.Header = destination switch { "analysis" => "Analysis", "settings" => "Settings", _ => "Events" };
+        if (_active) QueueRefresh(status: true, events: destination == "events");
+    }
+
+    private void Workspace_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateEventLayout();
+        UpdateAnalysisLayout();
+        UpdateFilterViewport(EventFilterScroll, EventsWorkspace);
+        UpdateFilterViewport(AnalysisFilterScroll, AnalysisWorkspace);
+    }
+
+    private static void UpdateFilterViewport(ScrollViewer filters, FrameworkElement workspace)
+    {
+        if (filters is null || workspace is null || workspace.ActualWidth <= 0) return;
+        const double minimumResultsHeight = 160;
+        double height = Math.Clamp(filters.ActualHeight + workspace.ActualHeight - minimumResultsHeight, 48, 240);
+        if (Math.Abs(filters.MaxHeight - height) > 0.5) filters.MaxHeight = height;
+    }
+
+    private void UpdateAnalysisLayout()
+    {
+        if (AnalysisWorkspace is null) return;
+        bool wide = AnalysisWorkspace.ActualWidth >= 850;
+        DrilldownColumn.Width = new GridLength(wide ? 1 : 0, GridUnitType.Star);
+        RollupPane.Visibility = Visible(wide || !ViewModel.HasSelectedRollup);
+        DrilldownPane.Visibility = Visible(wide || ViewModel.HasSelectedRollup);
+        Grid.SetColumn(DrilldownPane, wide ? 1 : 0);
+        BackToCategories.Visibility = Visible(!wide);
+        AnalysisWorkspace.ColumnSpacing = wide ? 16 : 0;
+    }
+
+    private void BackToCategories_Click(object sender, RoutedEventArgs e)
+    {
+        RollupList.SelectedItem = null;
+        ViewModel.SelectedRollup = null;
+    }
+
+    private void FilterGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var grid = (Grid)sender;
+        double minimumFieldWidth = 220 * _uiSettings.TextScaleFactor;
+        int columns = Math.Max(1, Math.Min(grid.Children.Count,
+            (int)((e.NewSize.Width + grid.ColumnSpacing) / (minimumFieldWidth + grid.ColumnSpacing))));
+        if (grid.ColumnDefinitions.Count == columns) return;
+        grid.ColumnDefinitions.Clear();
+        grid.RowDefinitions.Clear();
+        for (int column = 0; column < columns; column++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (int index = 0; index < grid.Children.Count; index++)
+        {
+            if (index % columns == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var child = (FrameworkElement)grid.Children[index];
+            Grid.SetRow(child, index / columns);
+            Grid.SetColumn(child, index % columns);
+        }
+    }
+
+    private void CommandGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var grid = (Grid)sender;
+        var command = (FrameworkElement)grid.Children[1];
+        double contentWidth = grid.Children[0] is Button first
+            ? first.DesiredSize.Width : 220;
+        bool stacked = e.NewSize.Width < contentWidth + command.DesiredSize.Width + grid.ColumnSpacing;
+        if (grid.RowDefinitions.Count == 0)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+        grid.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : GridLength.Auto;
+        Grid.SetColumn(command, stacked ? 0 : 1);
+        Grid.SetRow(command, stacked ? 1 : 0);
+    }
+
+    private void UpdateEventLayout()
+    {
+        if (EventsWorkspace is null) return;
+        bool wide = EventsWorkspace.ActualWidth >= 900;
+        EventToolbar.Visibility = Visible(wide || !ViewModel.HasSelectedEvent);
+        EventDetailsColumn.Width = new GridLength(wide ? 6 : 0, GridUnitType.Star);
+        EventListPane.Visibility = Visible(wide || !ViewModel.HasSelectedEvent);
+        EventDetailsPane.Visibility = Visible(wide || ViewModel.HasSelectedEvent);
+        Grid.SetColumn(EventDetailsPane, wide ? 1 : 0);
+        EventDetailsPane.Margin = wide ? new Thickness(16, 0, 0, 0) : new Thickness(0);
+        BackToEvents.Visibility = Visible(!wide);
+    }
+
+    private void BackToEvents_Click(object sender, RoutedEventArgs e) => ViewModel.SelectedEventItem = null;
+    private void ClearFilters_Click(object sender, RoutedEventArgs e) => ViewModel.ClearEventFilters();
+
+    private void ClearAnalysisFilters_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.TaxonomyFilter = "";
+        ViewModel.LabelFilter = "";
+        ViewModel.TaxonomyOperation = "Include";
+        ViewModel.AnalysisParents = "";
+        ViewModel.AnalysisQuery = "";
+        ViewModel.SinceDate = ViewModel.UntilDate = null;
+        ViewModel.MinDurationMs = double.NaN;
+    }
 
     private async Task InitializeScriptPreviewAsync()
     {
@@ -49,11 +380,20 @@ public sealed partial class MainPage : Page
             ScriptPreview.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
             ScriptPreview.CoreWebView2.NavigationStarting += (_, args) =>
             {
-                if (!string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(args.Uri, "about:blank", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(args.Uri, _scriptPreviewDocumentUri, StringComparison.Ordinal))
                 {
                     args.Cancel = true;
+                    ViewModel.ScriptMessage = "The script preview blocked an unexpected navigation.";
                 }
             };
+            ScriptPreview.CoreWebView2.NavigationCompleted += (_, args) =>
+            {
+                if (!args.IsSuccess && !ViewModel.ScriptMessage.StartsWith("The script preview blocked", StringComparison.Ordinal))
+                    ViewModel.ScriptMessage = $"Script preview could not load: {args.WebErrorStatus}.";
+            };
+            ScriptPreview.CoreWebView2.ProcessFailed += (_, args) =>
+                ViewModel.ScriptMessage = $"Script preview stopped: {args.ProcessFailedKind}.";
             ScriptPreview.CoreWebView2.WebMessageReceived += ScriptPreview_WebMessageReceived;
             using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ScriptWardenViewer.ScriptViewer.html");
             if (stream is null)
@@ -62,7 +402,9 @@ public sealed partial class MainPage : Page
                 return;
             }
             using var reader = new StreamReader(stream);
-            ScriptPreview.NavigateToString(await reader.ReadToEndAsync());
+            string html = await reader.ReadToEndAsync();
+            _scriptPreviewDocumentUri = "data:text/html;charset=utf-8;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(html));
+            ScriptPreview.CoreWebView2.Navigate(_scriptPreviewDocumentUri);
         }
         catch (Exception ex)
         {
@@ -87,28 +429,28 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async Task RenderScriptAsync()
+    private Task RenderScriptAsync()
     {
-        if (!_scriptPreviewReady || ViewModel.ScriptBytes is null)
+        if (!_scriptPreviewReady)
         {
-            return;
+            return Task.CompletedTask;
         }
         string payload = JsonSerializer.Serialize(new
         {
             type = "script",
             text = ViewModel.CurrentScriptText,
             language = ViewModel.ScriptLanguage,
+            theme = ActualTheme == ElementTheme.Light ? "light" : "dark",
+            wrap = WrapScript.IsChecked != false,
         });
         ScriptPreview.CoreWebView2.PostWebMessageAsJson(payload);
+        return Task.CompletedTask;
     }
+
+    private async void WrapScript_Click(object sender, RoutedEventArgs e) => await RenderScriptAsync();
 
     private async Task RefreshEventsSafelyAsync()
     {
-        if (_refreshing)
-        {
-            return;
-        }
-        _refreshing = true;
         try
         {
             await ViewModel.RefreshEventsAsync();
@@ -117,24 +459,28 @@ public sealed partial class MainPage : Page
         {
             ViewModel.RootWarning = $"Could not refresh events: {ex.Message}";
         }
-        finally
-        {
-            _refreshing = false;
-        }
     }
 
     private async void RefreshEvents_Click(object sender, RoutedEventArgs e) => await RefreshEventsSafelyAsync();
 
-    private void EventList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        ViewModel.SelectEvent(EventList.SelectedItem as AuditEvent);
-
-    private async void ScriptList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void EventSections_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (ScriptList.SelectedItem is not CapturedScript script)
+        if (EventMetadata is null || ScriptInspector is null) return;
+        bool scripts = sender.SelectedItem == ScriptSection;
+        EventMetadata.Visibility = Hidden(scripts);
+        ScriptInspector.Visibility = Visible(scripts);
+        if (scripts && ScriptSelector.SelectedItem is null && ViewModel.SelectedScripts.Count > 0)
+            ScriptSelector.SelectedIndex = 0;
+    }
+
+    private async void ScriptSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ScriptSelector.SelectedItem is not CapturedScript script)
         {
             return;
         }
         await ViewModel.LoadScriptAsync(script);
+        if (!_scriptPreviewReady) await InitializeScriptPreviewAsync();
         await RenderScriptAsync();
     }
 
@@ -187,26 +533,72 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void AnalysisEventList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void RollupList_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        if (sender is ListView list && list.SelectedItem is AuditEvent ev)
+        AutomationProperties.SetName(args.ItemContainer, args.Item is RollupRowDto row && !args.InRecycleQueue
+            ? $"{row.Label}, {row.Count:N0} events, {row.TotalMs:N0} milliseconds total"
+            : "");
+    }
+
+    private void AnalysisEventList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is EventListItem item)
         {
-            ViewModel.SelectEvent(ev);
-            MainTabs.SelectedIndex = 0;
+            ViewModel.RevealEvent(item.Event);
+            Navigation.SelectedItem = EventsNavigationItem;
+            EventList.ScrollIntoView(ViewModel.SelectedEventItem);
         }
     }
 
-    private async void RefreshHooks_Click(object sender, RoutedEventArgs e) =>
-        await ViewModel.RefreshHookStatusesAsync();
+    private async void InterpreterMonitoring_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleSwitch { Tag: string image } toggle) return;
+        InterpreterMonitoringState interpreter = ViewModel.Interpreters.First(item => item.Image == image);
+        // Model-driven updates must not launch an elevated command.
+        if (toggle.IsOn == interpreter.IsOn) return;
+        bool enable = toggle.IsOn;
+        toggle.IsOn = interpreter.IsOn;
+        if (!interpreter.CanChange) return;
+        await SetMonitoringAsync(enable, image);
+    }
 
-    private async void EnableMonitoring_Click(object sender, RoutedEventArgs e) =>
-        await ViewModel.RunMonitoringOperationAsync(enable: true);
+    private async void AllMonitoring_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleSwitch toggle || toggle.IsOn == ViewModel.IsMonitoringOn) return;
+        bool enable = toggle.IsOn;
+        toggle.IsOn = ViewModel.IsMonitoringOn;
+        if (ViewModel.CanChangeAllMonitoring) await SetMonitoringAsync(enable);
+    }
 
-    private async void DisableMonitoring_Click(object sender, RoutedEventArgs e) =>
-        await ViewModel.RunMonitoringOperationAsync(enable: false);
+    private async Task SetMonitoringAsync(bool enable, string? image = null)
+    {
+        try
+        {
+            await ViewModel.RunMonitoringOperationAsync(enable, image);
+        }
+        catch (Exception ex)
+        {
+            ViewModel.SettingsFailed = true;
+            ViewModel.SettingsMessage = $"Could not refresh monitoring after the operation: {ex.Message}";
+        }
+        QueueRefresh(status: true, events: false);
+    }
 
     private async void SaveConfig_Click(object sender, RoutedEventArgs e) =>
         await ViewModel.SaveConfigAsync();
+
+    private async void ReloadConfig_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await ViewModel.ReloadConfigAsync();
+        }
+        catch (Exception ex)
+        {
+            ViewModel.SettingsFailed = true;
+            ViewModel.SettingsMessage = $"Could not reload capture settings: {ex.Message}";
+        }
+    }
 
     private async void ClearData_Click(object sender, RoutedEventArgs e)
     {
@@ -224,9 +616,18 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        var result = await ViewModel.ClearCapturedDataAsync();
-        ViewModel.SettingsMessage = $"Cleared {result.Events:N0} events and {result.Scripts:N0} scripts.";
-        await RefreshEventsSafelyAsync();
+        try
+        {
+            var result = await ViewModel.ClearCapturedDataAsync();
+            ViewModel.SettingsFailed = false;
+            ViewModel.SettingsMessage = $"Cleared {result.Events:N0} events and {result.Scripts:N0} scripts.";
+            await RefreshEventsSafelyAsync();
+        }
+        catch (Exception ex)
+        {
+            ViewModel.SettingsFailed = true;
+            ViewModel.SettingsMessage = $"Could not clear captured data: {ex.Message}";
+        }
     }
 
     private void ThemeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -235,11 +636,14 @@ public sealed partial class MainPage : Page
         {
             return;
         }
-        RequestedTheme = theme switch
+        if (App.Window?.Content is not FrameworkElement root) return;
+        root.RequestedTheme = theme switch
         {
             "Light" => ElementTheme.Light,
             "Dark" => ElementTheme.Dark,
             _ => ElementTheme.Default,
         };
     }
+
+    private async void Page_ActualThemeChanged(FrameworkElement sender, object args) => await RenderScriptAsync();
 }

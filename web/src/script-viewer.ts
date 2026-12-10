@@ -40,6 +40,7 @@ Object.assign(scriptWindow, {
     setScriptContent(text: string, language: string) {
         if (!code) return;
         code.textContent = text;
+        delete code.dataset.highlighted;
         const id = languageId(language);
         if (id && text.length <= HighlightLimit) {
             try {
@@ -57,7 +58,11 @@ Object.assign(scriptWindow, {
 const bridge = scriptWindow.chrome?.webview;
 bridge?.addEventListener("message", event => {
     if (event.data?.type === "script") {
-        const payload = event.data as { text: string; language: string };
+        const payload = event.data as { text: string; language: string; theme?: string; wrap?: boolean };
+        document.documentElement.dataset.wrap = payload.wrap === false ? "off" : "on";
+        if (payload.theme === "light" || payload.theme === "dark") {
+            document.documentElement.dataset.theme = payload.theme;
+        }
         scriptWindow.setScriptContent(payload.text, payload.language);
     }
 });

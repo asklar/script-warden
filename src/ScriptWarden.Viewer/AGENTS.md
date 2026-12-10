@@ -29,6 +29,19 @@ Prefer these over hand-rolled scripts for packaging, signing, and UI verificatio
 
 ## Development workflow
 
+Run disruptive UI tests in Windows Sandbox, not in the developer's desktop
+session. This includes contrast themes, text scaling, and machine-wide monitoring
+changes. Check readiness with `winapp target snapshot sandbox --json` before
+deployment. If the guest is unavailable, report the blocker rather than falling
+back to the host. Do not enable Windows features or restart the host without
+explicit approval.
+
+Use guest-native UI Automation (`winapp ui --on sandbox` or sandbox-mcp's guest
+UIA tools), not host mouse or keyboard input into the remote-desktop canvas.
+Keep one Sandbox manager for a guest's lifetime: sandbox-mcp does not adopt
+unrelated guests. With WinApp, guard commands with `--expect-sandbox <id>`.
+Host foreground control is not required for guest UI tests.
+
 1. From the project directory, run `dotnet build` and fix any build errors.
 2. Launch with `dotnet run`. Keep the app running and use another terminal
    for UI verification.
@@ -51,14 +64,25 @@ winapp --cli-schema      # full command tree as JSON, for tooling
 
 ## WinUI skills
 
-The [WinUI plugin](https://github.com/microsoft/WinAppCli/tree/main/plugins/winui)
-provides skills for design, development, UI testing, and packaging.
-Install it for GitHub Copilot CLI with:
+Use the repository-local Microsoft skills in `.github/skills`:
 
-```powershell
-copilot plugin marketplace add microsoft/WinAppCli
-copilot plugin install winui@winappcli
-```
+- Read `winui-design/SKILL.md` before changing XAML or choosing controls, and
+  `winui-design/references/layout-review.md` for responsive layout changes.
+- Apply `winui-code-review/SKILL.md` before handing off native viewer changes.
+- Use `winui-ui-testing/SKILL.md` for interaction and visual verification,
+  respecting the current session's UI automation tools and permissions.
 
-For Claude Code or Codex, follow the
-[installation instructions](https://github.com/microsoft/WinAppCli#-using-with-ai-coding-agents).
+Microsoft Learn and native Gallery samples are the design baseline. Generic
+web design guidance does not replace native WinUI control guidance.
+
+Review every affected page and dialog, not just the changed control. Check each
+control's purpose and commit semantics, measure margins and padding in DIPs,
+and verify header/content alignment and the intended owner of scrolling.
+Exercise narrow and wide layouts, keyboard navigation, and applicable loading,
+empty, selected, and error states. Inspect the deployed build: a successful
+compilation or accessibility-tree check alone does not establish visual quality.
+
+See `.github/skills/README.md` for the upstream revision, license, and update
+procedure. The full upstream
+[WinUI plugin](https://github.com/microsoft/WinAppCli/tree/main/plugins/winui)
+also provides setup, development, packaging, and migration skills.

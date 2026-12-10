@@ -61,9 +61,28 @@ the PR build. Do not use `--no-copy` from the extracted download directory:
 hooks must point to a stable location that remains available to all users.
 
 Launch **ScriptWardenViewer** from the Start menu without elevation. The
-viewer can enable or disable hooks using the installed CLI; capture pause is a
-separate setting. Some SYSTEM capture data may be unavailable to an unelevated
-viewer.
+viewer uses **Events**, **Analysis**, and **Settings** navigation. In Settings,
+the master monitoring switch turns off all Script Warden hooks, or turns on
+every supported interpreter, with one administrator approval. It is on while
+any interpreter is monitored; the summary shows how many are on. Individual
+interpreter switches let you choose a subset. Each status includes both the 32-bit and 64-bit hooks;
+hooks belonging to other tools are not replaced. Capture pause and exclusions
+are separate, per-user preferences applied with **Save capture settings**.
+Some SYSTEM capture data may be unavailable to an unelevated viewer.
+
+Select an event and use **Details** for its metadata or **Scripts** for its
+captured content. Script lines wrap by default; turn off **Wrap lines** to
+inspect the original line layout with horizontal scrolling. Wrapping changes
+only the preview, not the captured text or the bytes written by **Save script**.
+The preview follows Windows text size and contrast-theme settings.
+At narrow widths, Events and Analysis show one list or detail pane at a time;
+use **Back to events** or **Back to categories** to return to the list.
+
+Monitoring status updates automatically when hooks change outside the app,
+using registry notifications rather than a polling timer. File notifications
+refresh captured events and capture settings. Unsaved capture preferences are
+preserved if an external change arrives; use **Reload settings** to discard
+your edits and load the external settings.
 
 To stop monitoring, run `.\script-warden.exe uninstall` from the extracted
 CLI directory and approve the administrator prompt. This removes Script

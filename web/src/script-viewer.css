@@ -10,7 +10,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
         --code-keyword: #d2a8ff;
         --code-string: #a5d6ff;
         --code-comment: #8b949e;
@@ -18,16 +18,36 @@
     }
 }
 
+:root[data-theme="light"] {
+    color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --code-keyword: #d2a8ff;
+    --code-string: #a5d6ff;
+    --code-comment: #8b949e;
+    --code-literal: #79c0ff;
+}
+
 @media (forced-colors: active) {
-    :root {
-        --code-keyword: LinkText;
-        --code-string: Mark;
-        --code-comment: GrayText;
-        --code-literal: Highlight;
+    :root,
+    :root[data-theme] {
+        --code-keyword: CanvasText;
+        --code-string: CanvasText;
+        --code-comment: CanvasText;
+        --code-literal: CanvasText;
     }
 }
 
+html,
 body {
+    height: 100%;
+    overflow: hidden;
+}
+
+body {
+    box-sizing: border-box;
     margin: 0;
     padding: 12px;
     background: Canvas;
@@ -35,10 +55,18 @@ body {
 }
 
 pre {
+    box-sizing: border-box;
+    height: 100%;
     margin: 0;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     overflow: auto;
     tab-size: 4;
+}
+
+:root[data-wrap="off"] pre {
+    white-space: pre;
+    overflow-wrap: normal;
 }
 
 .hljs-keyword,
