@@ -7,6 +7,43 @@ namespace ScriptWarden.Cli.Tests;
 
 public class ViewerTests
 {
+    [Fact]
+    public async Task ChangeDuringManualRefreshWaitsForARescanAndShowsCompletedEvent()
+    {
+        var firstRead = new TaskCompletionSource<(List<AuditEvent>, IReadOnlyList<ResolvedRoot>)>();
+        var secondRead = new TaskCompletionSource<(List<AuditEvent>, IReadOnlyList<ResolvedRoot>)>();
+        int reads = 0;
+        var model = new MainPageViewModel(() => ++reads == 1 ? firstRead.Task : secondRead.Task);
+        Task manualRefresh = model.RefreshEventsAsync();
+        Task changeNotification = model.RefreshEventsAsync();
+        Assert.False(changeNotification.IsCompleted);
+        var initial = new AuditEvent { EventId = "pending", HookedImage = "pwsh.exe" };
+        firstRead.SetResult(([initial], []));
+        Assert.Equal(2, reads);
+        Assert.False(manualRefresh.IsCompleted);
+        var completed = new AuditEvent { EventId = "pending", HookedImage = "pwsh.exe", ExitCode = 0, DurationMs = 321 };
+        secondRead.SetResult(([completed], []));
+        await Task.WhenAll(manualRefresh, changeNotification);
+        Assert.Equal(321, Assert.Single(model.Events).Event.DurationMs);
+        Assert.Equal(0, model.Events[0].Event.ExitCode);
+        Assert.False(model.IsRefreshingEvents);
+    }
+
+    [Fact]
+    public async Task CompletedAndFailedScansDoNotBlockLaterRefreshes()
+    {
+        int reads = 0;
+        var model = new MainPageViewModel(() => ++reads == 2
+            ? Task.FromException<(List<AuditEvent>, IReadOnlyList<ResolvedRoot>)>(new IOException("scan unavailable"))
+            : Task.FromResult<(List<AuditEvent>, IReadOnlyList<ResolvedRoot>)>((Events(reads), [])));
+        await model.RefreshEventsAsync();
+        await Assert.ThrowsAsync<IOException>(model.RefreshEventsAsync);
+        Assert.False(model.IsRefreshingEvents);
+        await model.RefreshEventsAsync();
+        Assert.Equal(3, model.Events.Count);
+        Assert.False(model.IsRefreshingEvents);
+    }
+
     private static List<AuditEvent> Events(int count) =>
         Enumerable.Range(0, count).Select(i => new AuditEvent
         {

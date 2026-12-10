@@ -140,5 +140,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: script-warden-win-${{ matrix.arch }}
-          path: src/ScriptWarden/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish/script-warden.exe
+          path: |
+            src/ScriptWarden/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish/*
+            !src/ScriptWarden/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish/*.pdb
           if-no-files-found: error

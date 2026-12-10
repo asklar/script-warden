@@ -22,6 +22,9 @@ public partial class MainPageViewModel : ObservableObject
     private bool _loadingConfig;
     private bool _updatingEvents;
     private WardenConfig? _appliedConfig;
+    private readonly Func<Task<(List<AuditEvent> Events, IReadOnlyList<ResolvedRoot> Roots)>> _readEvents;
+    private Task? _refreshEventsTask;
+    private bool _refreshEventsPending;
 
     public ObservableCollection<EventListItem> Events { get; } = [];
     public ObservableCollection<ProcessRef> SelectedAncestors { get; } = [];
@@ -38,8 +41,17 @@ public partial class MainPageViewModel : ObservableObject
     public ObservableCollection<string> FilterLabels { get; } = [];
     public ObservableCollection<string> ExcludedInterpreterOptions { get; } = new(ImageCatalog.Known);
 
-    public MainPageViewModel()
+    public MainPageViewModel() : this(() => Task.Run(() =>
     {
+        List<AuditEvent> events = AuditStore.ReadAllForViewer(out IReadOnlyList<ResolvedRoot> roots);
+        return (events, roots);
+    }))
+    {
+    }
+
+    internal MainPageViewModel(Func<Task<(List<AuditEvent> Events, IReadOnlyList<ResolvedRoot> Roots)>> readEvents)
+    {
+        _readEvents = readEvents;
         foreach (InterpreterMonitoringState interpreter in Interpreters)
         {
             interpreter.PropertyChanged += (_, args) =>
@@ -213,19 +225,38 @@ public partial class MainPageViewModel : ObservableObject
 
     public async Task RefreshEventsAsync()
     {
-        if (IsRefreshingEvents) return;
+        _refreshEventsPending = true;
+        if (_refreshEventsTask is { } running)
+        {
+            await running;
+            return;
+        }
+        Task refresh = RefreshEventsCoreAsync();
+        _refreshEventsTask = refresh;
+        try
+        {
+            await refresh;
+        }
+        finally
+        {
+            _refreshEventsTask = null;
+        }
+    }
+
+    private async Task RefreshEventsCoreAsync()
+    {
         IsRefreshingEvents = true;
         try
         {
-            var result = await Task.Run(() =>
+            do
             {
-                List<AuditEvent> events = AuditStore.ReadAllForViewer(out IReadOnlyList<ResolvedRoot> roots);
-                return (events, roots);
-            });
-            UpdateEvents(result.events);
-            RootWarning = BuildRootWarning(result.roots);
-            DataRootsMessage = string.Join(Environment.NewLine, result.roots.Select(root =>
-                $"{root.Origin}: {root.Path} ({(!root.Exists ? "no captures yet" : root.Readable ? "available" : "unavailable")})"));
+                _refreshEventsPending = false;
+                var result = await _readEvents();
+                UpdateEvents(result.Events);
+                RootWarning = BuildRootWarning(result.Roots);
+                DataRootsMessage = string.Join(Environment.NewLine, result.Roots.Select(root =>
+                    $"{root.Origin}: {root.Path} ({(!root.Exists ? "no captures yet" : root.Readable ? "available" : "unavailable")})"));
+            } while (_refreshEventsPending);
         }
         finally
         {

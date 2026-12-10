@@ -134,6 +134,15 @@ overrides the current-user root. SYSTEM captures use
 they are not stored in ProgramData. `DataRoots.ForViewer` merges accessible
 roots and annotates missing or unreadable locations for the UI.
 
+The MSIX manifest exempts `%LOCALAPPDATA%\script-warden` from filesystem
+virtualization on Windows 11 so the packaged viewer and unpackaged CLI share
+the same configuration and captures. On Windows 10, filesystem write
+virtualization is disabled for this package, with the required
+`unvirtualizedResources` capability. The minimum OS is Windows 10 1903;
+1809 does not support this opt-out. Registry virtualization is not disabled.
+Without these declarations, an unelevated viewer can report capture paused
+while its package-private config remains invisible to the monitoring shim.
+
 The viewer reads both 32-bit and 64-bit IFEO views. `IfeoChangeWatcher`
 registers asynchronous `RegNotifyChangeKeyValue` notifications for value and
 subtree changes, rearms before requesting a refresh, and watches an existing
@@ -144,7 +153,9 @@ without a polling timer.
 configuration changes. Callbacks marshal to the UI dispatcher. A 150-ms delay
 coalesces bursts from multi-interpreter operations or atomic saves; it is not
 a periodic status poll. Window activation reconnects watchers and refreshes
-state. Page unload/window close disposes the watchers.
+state. Page unload/window close disposes the watchers. Manual and notification
+refreshes share one in-flight scan and retain a pending rescan when a change
+arrives during that scan, so completion records are not silently dropped.
 
 Applied configuration and draft form values are distinct. An external change
 updates the applied summary but preserves unsaved edits and displays an
@@ -225,9 +236,29 @@ Packaging verifies that `coreclr.dll` is present. The architecture-specific
 `WinUIEditor.dll`, its projection assembly, and PRI resources must also reach
 the MSIX. A successful local build is not an installation test.
 
+`release.yml` separately responds to `vMAJOR.MINOR.PATCH` tags (including
+prerelease suffixes). It creates a draft GitHub Release, builds/tests x64 and
+ARM64 bundles on matching Windows runners, and publishes only when both
+bundles and checksum assets are present. Bundle uploads go directly to the
+draft Release, not Actions artifact storage. Failed builds leave the release
+in draft. The first three MSIX version fields come from the tag; the fourth
+uses the workflow run number so a stable tag can upgrade an earlier prerelease.
+`scripts/Build-ReleaseBundle.ps1` is the same local build entry point.
+It packages all CLI publish dependencies, not just the native AOT executable,
+and removes the private signing key after use.
+
+Each release architecture bundle has a generated self-signed test certificate
+and `Install-ScriptWarden.ps1`, which requires an administrator and explicit
+confirmation before trusting that certificate, copying CLI dependencies, and
+installing the viewer for the current account. Monitoring installation is an
+explicit `-EnableMonitoring` choice. The manifest publisher must continue to
+match the signing certificate. This is a test-distribution mechanism, not a
+production trust or automatic-update service.
+
 ICO and PNG assets have output and publish copy metadata. The native window
 icon uses an absolute path under `AppContext.BaseDirectory`; the manifest's
-PNG assets also supply shell/taskbar branding. Verify the deployed files, not
+`ScriptWarden44` and `ScriptWarden150` PNG resources supply shell/taskbar
+branding. Verify the deployed files and generated resource index, not
 only the title-bar image.
 
 Run disruptive validation in Windows Sandbox through guest-native UI

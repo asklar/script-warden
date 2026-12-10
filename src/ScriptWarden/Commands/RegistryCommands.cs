@@ -182,6 +182,9 @@ internal static class RegistryCommands
     {
         string src = Environment.ProcessPath
                      ?? throw new InvalidOperationException("Cannot determine executable path.");
+        string sqlite = Path.Combine(Path.GetDirectoryName(src)!, "e_sqlite3.dll");
+        if (!File.Exists(sqlite))
+            throw new FileNotFoundException("The CLI bundle is missing e_sqlite3.dll. Extract the complete release bundle before installing.", sqlite);
         string dir = exePathDir
                      ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "script-warden");
         Directory.CreateDirectory(dir);
@@ -202,6 +205,13 @@ internal static class RegistryCommands
         else
         {
             lines.Add($"  using exe in place -> {dst}");
+        }
+
+        string installedSqlite = Path.Combine(dir, "e_sqlite3.dll");
+        if (!string.Equals(Path.GetFullPath(sqlite), Path.GetFullPath(installedSqlite), StringComparison.OrdinalIgnoreCase))
+        {
+            File.Copy(sqlite, installedSqlite, overwrite: true);
+            lines.Add($"  copied SQLite dependency -> {installedSqlite}");
         }
 
         return dst;
