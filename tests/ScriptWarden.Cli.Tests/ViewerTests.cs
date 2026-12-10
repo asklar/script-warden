@@ -1,4 +1,5 @@
 using ScriptWarden.Core;
+using ScriptWarden.Analysis;
 using ScriptWarden.Windows;
 using ScriptWardenViewer.ViewModels;
 using Microsoft.Win32;
@@ -69,6 +70,54 @@ public class ViewerTests
     }
 
     [Fact]
+    public void ReloadingTaxonomiesRestoresSelectionsAndRefreshesAvailableLabels()
+    {
+        var model = new MainPageViewModel();
+        model.UpdateTaxonomies([
+            new TaxonomyInfoDto { Id = "source", Labels = ["shell"] },
+            new TaxonomyInfoDto { Id = "custom", Labels = ["retained", "removed"] },
+        ]);
+        model.GroupBy = "custom";
+        model.TaxonomyFilter = "custom";
+        model.LabelFilter = "retained, removed";
+        model.Taxonomies.CollectionChanged += (_, args) =>
+        {
+            if (args.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Reset) return;
+            // A bound ComboBox clears its selection when its ItemsSource is emptied.
+            model.GroupBy = "";
+            model.TaxonomyFilter = "";
+        };
+
+        model.UpdateTaxonomies([
+            new TaxonomyInfoDto { Id = "source", Labels = ["shell"] },
+            new TaxonomyInfoDto { Id = "custom", Labels = ["retained", "added"] },
+            new TaxonomyInfoDto { Id = "new-category" },
+        ]);
+
+        Assert.Equal("custom", model.GroupBy);
+        Assert.Equal("custom", model.TaxonomyFilter);
+        Assert.Equal(["retained", "added"], model.FilterLabels);
+        Assert.Equal("retained", model.LabelFilter);
+        Assert.Contains(model.Taxonomies, taxonomy => taxonomy.Id == "new-category");
+    }
+
+    [Fact]
+    public void ReloadingTaxonomiesClearsRemovedFilterAndUsesAnAvailableGrouping()
+    {
+        var model = new MainPageViewModel();
+        model.UpdateTaxonomies([new TaxonomyInfoDto { Id = "removed", Labels = ["label"] }]);
+        model.TaxonomyFilter = "removed";
+        model.LabelFilter = "label";
+
+        model.UpdateTaxonomies([new TaxonomyInfoDto { Id = "source", Labels = ["shell"] }]);
+
+        Assert.Equal("source", model.GroupBy);
+        Assert.Equal("", model.TaxonomyFilter);
+        Assert.Equal("", model.LabelFilter);
+        Assert.Empty(model.FilterLabels);
+    }
+
+    [Fact]
     public void ChangingFilterResetsPaginationAndUpdatesResultsImmediately()
     {
         var model = new MainPageViewModel();
@@ -122,6 +171,29 @@ public class ViewerTests
         Assert.Equal("1", model.SelectedEvent?.EventId);
         Assert.Same(script, model.SelectedScript);
         Assert.True(model.CanSaveScript);
+    }
+
+    [Theory]
+    [InlineData(100, 101, 0, "0", true)]
+    [InlineData(205, 101, 1, "100", false)]
+    public void RefreshFollowsSelectedEventAcrossPageBoundaries(
+        int initialCount, int refreshedCount, int initialPage, string selectedId, bool hasPreviousPage)
+    {
+        var model = new MainPageViewModel();
+        model.UpdateEvents(Events(initialCount));
+        model.MoveEventPage(initialPage);
+        model.SelectedEventItem = model.Events.Single(item => item.Event.EventId == selectedId);
+        var script = new CapturedScript();
+        model.SelectedScript = script;
+        model.ScriptBytes = [1, 2];
+
+        model.UpdateEvents(Events(refreshedCount));
+
+        Assert.Equal(selectedId, model.SelectedEvent?.EventId);
+        Assert.Contains(model.SelectedEventItem, model.Events);
+        Assert.Same(script, model.SelectedScript);
+        Assert.True(model.CanSaveScript);
+        Assert.Equal(hasPreviousPage, model.CanPreviousPage);
     }
 
     [Fact]

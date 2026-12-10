@@ -276,20 +276,27 @@ public partial class MainPageViewModel : ObservableObject
         {
             if (!ParentOptions.Contains(parent)) ParentOptions.Add(parent);
         }
-        ApplyEventFilter();
+        ApplyEventFilter(preserveSelection: true);
     }
 
-    public void ApplyEventFilter()
+    public void ApplyEventFilter(bool preserveSelection = false)
     {
         string? selectedId = SelectedEvent?.EventId;
+        bool locateSelection = preserveSelection && selectedId is not null;
         EventsPage page = AuditQuery.Query(
             _allEvents,
             image: ImageFilter == ImageOptions[0] ? null : ImageFilter,
             parent: string.IsNullOrWhiteSpace(ParentFilter) ? null : ParentFilter,
             origin: OriginFilter == OriginOptions[0] ? null : OriginFilter == "Current user" ? "CurrentUser" : OriginFilter,
             search: EventSearch,
-            offset: _eventOffset,
-            limit: PageSize);
+            offset: locateSelection ? 0 : _eventOffset,
+            limit: locateSelection ? int.MaxValue : PageSize);
+        if (locateSelection)
+        {
+            int selectedIndex = page.Events.FindIndex(ev => ev.EventId == selectedId);
+            if (selectedIndex >= 0) _eventOffset = selectedIndex / PageSize * PageSize;
+            page.Events = page.Events.Skip(_eventOffset).Take(PageSize).ToList();
+        }
         if (_eventOffset > 0 && _eventOffset >= page.Total)
         {
             _eventOffset = Math.Max(0, (page.Total - 1) / PageSize * PageSize);
@@ -386,14 +393,23 @@ public partial class MainPageViewModel : ObservableObject
     public async Task LoadTaxonomiesAsync()
     {
         List<TaxonomyInfoDto> taxonomies = await Task.Run(_analysis.Taxonomies);
+        UpdateTaxonomies(taxonomies);
+    }
+
+    internal void UpdateTaxonomies(List<TaxonomyInfoDto> taxonomies)
+    {
+        string groupBy = GroupBy;
+        string taxonomyFilter = TaxonomyFilter;
+        string labelFilter = LabelFilter;
         Taxonomies.Clear();
         foreach (TaxonomyInfoDto taxonomy in taxonomies) Taxonomies.Add(taxonomy);
-        if (!Taxonomies.Any(t => t.Id.Equals(GroupBy, StringComparison.OrdinalIgnoreCase)))
-        {
-            GroupBy = Taxonomies.FirstOrDefault()?.Id ?? "";
-        }
+        GroupBy = Taxonomies.FirstOrDefault(t => t.Id.Equals(groupBy, StringComparison.OrdinalIgnoreCase))?.Id
+            ?? Taxonomies.FirstOrDefault()?.Id ?? "";
         // Reapply selection after the asynchronous ItemsSource population.
         OnPropertyChanged(nameof(GroupBy));
+        TaxonomyFilter = Taxonomies.FirstOrDefault(t => t.Id.Equals(taxonomyFilter, StringComparison.OrdinalIgnoreCase))?.Id ?? "";
+        OnTaxonomyFilterChanged(TaxonomyFilter);
+        LabelFilter = string.Join(", ", ParseNames(labelFilter).Where(label => FilterLabels.Contains(label)));
     }
 
     public async Task RefreshAnalysisAsync() => await RunAnalysisAsync(refresh: true);
@@ -410,6 +426,7 @@ public partial class MainPageViewModel : ObservableObject
             if (refresh)
             {
                 await Task.Run(_analysis.Refresh);
+                await LoadTaxonomiesAsync();
             }
             if (!Taxonomies.Any(t => t.Id.Equals(GroupBy, StringComparison.OrdinalIgnoreCase)))
             {

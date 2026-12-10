@@ -65,7 +65,8 @@ filter controls live in an `Expander`; its bounded scrolling is independent
 of the result list.
 
 `ListView` owns result scrolling and virtualizes rows. The view model shows
-100 events per page and preserves selection by event ID during refresh.
+100 events per page and preserves selection by event ID during refresh,
+following the selected event to its new page if captures arrive or disappear.
 Filtering resets pagination, and refresh clamps a page that no longer exists.
 
 At 900 DIP of workspace width, the event list and inspector are side by side.
@@ -89,6 +90,8 @@ put both inspector modes inside an outer scrolling page.
 Group by is a native `ComboBox`; advanced category, parent, date, and duration
 filters use platform controls. The view model validates dates and whole-number
 durations before querying.
+Refreshing analysis also reloads the available categories and labels, preserving
+selections that still exist after taxonomy edits.
 
 At 850 DIP of workspace width, categories and matching events are side by
 side. Below that, selecting a category opens its events with **Back to
