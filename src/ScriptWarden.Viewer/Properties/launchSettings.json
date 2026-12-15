@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "ScriptWardenViewer (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "ScriptWardenViewer (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

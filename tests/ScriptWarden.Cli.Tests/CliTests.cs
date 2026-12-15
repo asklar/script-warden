@@ -1,4 +1,5 @@
 using ScriptWarden;
+using ScriptWarden.Windows;
 
 namespace ScriptWarden.Cli.Tests;
 

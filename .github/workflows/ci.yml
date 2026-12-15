@@ -38,10 +38,81 @@ jobs:
       - name: Test
         run: dotnet test ScriptWarden.slnx -c Release --no-build --verbosity normal
 
+  package-viewer:
+    name: Package native viewer (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install WinApp CLI
+        uses: microsoft/setup-WinAppCli@v0.3
+
+      - name: Create test certificate and package MSIX
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cert = Join-Path $env:RUNNER_TEMP 'viewer-test.pfx'
+          $cer = Join-Path $env:RUNNER_TEMP 'viewer-test.cer'
+          $artifact = Join-Path $env:RUNNER_TEMP 'viewer-artifact'
+          New-Item -ItemType Directory -Path $artifact -Force | Out-Null
+          $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+          Write-Output "::add-mask::$password"
+          try {
+            winapp cert generate --manifest src/ScriptWarden.Viewer/Package.appxmanifest --output $cert --password $password --export-cer
+            if ($LASTEXITCODE -ne 0) { throw 'Test certificate generation failed.' }
+            winapp package src/ScriptWarden.Viewer/ScriptWardenViewer.csproj --arch ${{ matrix.arch }} --configuration Release --cert $cert --cert-password $password --self-contained -p SelfContained=true --output (Join-Path $artifact 'ScriptWardenViewer_${{ matrix.arch }}.msix')
+            if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
+            $package = [IO.Compression.ZipFile]::OpenRead((Join-Path $artifact 'ScriptWardenViewer_${{ matrix.arch }}.msix'))
+            try {
+              if (!$package.GetEntry('coreclr.dll')) { throw 'The viewer MSIX is missing its .NET runtime.' }
+              if (!$package.GetEntry('WinUIEditor.dll') -or !$package.GetEntry('WinUIEditorCsWinRT.dll') -or !$package.GetEntry('WinUIEditor.pri')) {
+                throw 'The viewer MSIX is missing its native script editor.'
+              }
+            } finally {
+              $package.Dispose()
+            }
+            Copy-Item $cer $artifact
+            Copy-Item docs/native-viewer-install.md $artifact
+          } finally {
+            Remove-Item $cert -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload downloadable viewer
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: script-warden-viewer-${{ matrix.arch }}
+          path: ${{ runner.temp }}/viewer-artifact/
+          if-no-files-found: error
+
   publish-aot:
-    name: Publish AOT binary (manual)
-    runs-on: windows-latest
-    if: github.event_name == 'workflow_dispatch'
+    name: Publish monitoring engine (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -62,10 +133,14 @@ jobs:
           npm run build
 
       - name: Publish (Native AOT)
-        run: dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-x64
+        run: dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-${{ matrix.arch }}
 
       - name: Upload artifact
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: script-warden-win-x64
-          path: src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/script-warden.exe
+          name: script-warden-win-${{ matrix.arch }}
+          path: |
+            src/ScriptWarden/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish/*
+            !src/ScriptWarden/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish/*.pdb
+          if-no-files-found: error

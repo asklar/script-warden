@@ -87,7 +87,11 @@ gesture: run `script-warden analyze`, or hit **Refresh analysis** in the viewer.
 
 ## Quick start
 
-Grab `script-warden.exe` (a single self-contained file, no runtime to install), then:
+Download and extract the complete architecture-matching bundle from
+[Releases](https://github.com/asklar/script-warden/releases). No .NET runtime
+installation is needed; keep `script-warden.exe` and `e_sqlite3.dll` together.
+For the native viewer and guided installer, see
+[Try the native viewer](docs/native-viewer-install.md). To use the CLI directly:
 
 ```powershell
 script-warden install      # start monitoring (prompts for admin; machine-wide)
@@ -144,8 +148,9 @@ and flags it in the UI when it can't.
 
 ## Under the hood
 
-script-warden is a single **.NET 10 Native AOT** (ahead-of-time compiled) executable. Fast to start (it runs on *every*
-interpreter launch), no runtime dependency.
+script-warden is a **.NET 10 Native AOT** (ahead-of-time compiled) executable.
+Fast to start (it runs on *every* interpreter launch), with no separate .NET
+runtime dependency. SQLite analysis uses the bundled native `e_sqlite3.dll`.
 
 It works by registering itself as the **[Image File Execution Options][ifeo] `Debugger`** for each
 monitored interpreter. When an IFEO `Debugger` value is set for `image.exe`, Windows launches
@@ -174,7 +179,7 @@ Requires the .NET 10 SDK, Node 20+, and the MSVC C++ toolchain (for Native AOT l
 # Web UI (produces web/dist/index.html, embedded into the exe)
 cd web; npm ci; npm run build; cd ..
 
-# Native AOT single-file exe -> src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/
+# Native AOT exe and native dependencies -> src/ScriptWarden/bin/Release/net10.0-windows/win-x64/publish/
 dotnet publish src/ScriptWarden/ScriptWarden.csproj -c Release -r win-x64
 ```
 

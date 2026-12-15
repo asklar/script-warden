@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="ScriptWardenViewer.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ScriptWardenViewer">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="CodeForegroundBrush" Color="#1F2328" />
+                    <SolidColorBrush x:Key="CodeBackgroundBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CodeKeywordBrush" Color="#6F42C1" />
+                    <SolidColorBrush x:Key="CodeStringBrush" Color="#032F62" />
+                    <SolidColorBrush x:Key="CodeCommentBrush" Color="#59636E" />
+                    <SolidColorBrush x:Key="CodeNumberBrush" Color="#005CC5" />
+                    <SolidColorBrush x:Key="CodeSelectionForegroundBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CodeSelectionBackgroundBrush" Color="#005A9E" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="CodeForegroundBrush" Color="#E6EDF3" />
+                    <SolidColorBrush x:Key="CodeBackgroundBrush" Color="#202020" />
+                    <SolidColorBrush x:Key="CodeKeywordBrush" Color="#D2A8FF" />
+                    <SolidColorBrush x:Key="CodeStringBrush" Color="#A5D6FF" />
+                    <SolidColorBrush x:Key="CodeCommentBrush" Color="#A0A8B1" />
+                    <SolidColorBrush x:Key="CodeNumberBrush" Color="#79C0FF" />
+                    <SolidColorBrush x:Key="CodeSelectionForegroundBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="CodeSelectionBackgroundBrush" Color="#005A9E" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <StaticResource x:Key="CodeForegroundBrush" ResourceKey="SystemColorWindowTextBrush" />
+                    <StaticResource x:Key="CodeBackgroundBrush" ResourceKey="SystemColorWindowBrush" />
+                    <StaticResource x:Key="CodeSelectionForegroundBrush" ResourceKey="SystemColorHighlightTextBrush" />
+                    <StaticResource x:Key="CodeSelectionBackgroundBrush" ResourceKey="SystemColorHighlightBrush" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <!-- Other merged dictionaries here -->
+            </ResourceDictionary.MergedDictionaries>
+            <!-- Other app resources here -->
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
